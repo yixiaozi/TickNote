@@ -1,11 +1,17 @@
 const path = require("path");
+const fs = require("fs");
 const crypto = require("crypto");
 const express = require("express");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const { db } = require("./db");
+const { db, DATA_DIR } = require("./db");
 const { createMcpHandler, newMcpToken } = require("./mcp");
+
+const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+const DETAILS_MAX_CHARS = 50_000;
+const ATTACHMENTS_ROOT = path.join(DATA_DIR, "attachments");
+fs.mkdirSync(ATTACHMENTS_ROOT, { recursive: true });
 
 const PORT = Number(process.env.PORT || 3015);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -28,6 +34,9 @@ const API_ERRORS = {
     username_taken: "Username is already taken",
     bad_credentials: "Incorrect username or password",
     public_not_found: "Public page not found or not enabled",
+    attachment_too_large: "Attachment must be 10MB or smaller",
+    attachment_missing: "Attachment not found",
+    attachment_invalid: "Invalid attachment",
     server_error: "Server error",
   },
   zh: {
@@ -38,6 +47,9 @@ const API_ERRORS = {
     username_taken: "用户名已被占用",
     bad_credentials: "用户名或密码错误",
     public_not_found: "公开主页不存在或未开启",
+    attachment_too_large: "附件不能超过 10MB",
+    attachment_missing: "附件不存在",
+    attachment_invalid: "附件无效",
     server_error: "服务器错误",
   },
 };
@@ -165,6 +177,31 @@ function applyUserSettings(userId, body = {}) {
   return getUserById(userId);
 }
 
+function normalizeAttachments(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const sha256 = String(raw.sha256 || "")
+      .trim()
+      .toLowerCase();
+    const id = String(raw.id || sha256 || "").trim();
+    if (!sha256 || !/^[a-f0-9]{64}$/.test(sha256)) continue;
+    if (seen.has(sha256)) continue;
+    seen.add(sha256);
+    out.push({
+      id: id || sha256,
+      name: String(raw.name || "file").slice(0, 255),
+      mime: String(raw.mime || "application/octet-stream").slice(0, 120),
+      size: Math.max(0, Number(raw.size) || 0),
+      sha256,
+      createdAt: String(raw.createdAt || nowIso()),
+    });
+  }
+  return out.slice(0, 40);
+}
+
 function normalizeSession(raw, fallbackUpdatedAt) {
   if (!raw || typeof raw !== "object") return null;
   const id = String(raw.id || "").trim();
@@ -172,9 +209,22 @@ function normalizeSession(raw, fallbackUpdatedAt) {
   const updatedAt = String(
     raw.updatedAt || raw.endedAt || raw.startedAt || fallbackUpdatedAt || nowIso()
   );
+  const attachments = normalizeAttachments(
+    raw.attachments != null
+      ? raw.attachments
+      : (() => {
+          try {
+            return JSON.parse(raw.attachments_json || "[]");
+          } catch {
+            return [];
+          }
+        })()
+  );
   return {
     id,
     note: String(raw.note || "").trim() || "未命名",
+    details: String(raw.details || "").slice(0, DETAILS_MAX_CHARS),
+    attachments_json: JSON.stringify(attachments),
     rounds: Math.max(0, Number(raw.rounds) || 0),
     minutes: Math.max(0, Number(raw.minutes) || 0),
     device: String(raw.device || "").trim(),
@@ -186,9 +236,17 @@ function normalizeSession(raw, fallbackUpdatedAt) {
 }
 
 function rowToSession(row) {
+  let attachments = [];
+  try {
+    attachments = normalizeAttachments(JSON.parse(row.attachments_json || "[]"));
+  } catch {
+    attachments = [];
+  }
   return {
     id: row.id,
     note: row.note,
+    details: row.details || "",
+    attachments,
     rounds: row.rounds,
     minutes: row.minutes,
     device: row.device,
@@ -197,6 +255,136 @@ function rowToSession(row) {
     updatedAt: row.updated_at,
     deleted: Boolean(row.deleted),
   };
+}
+
+function userAttachmentDir(userId) {
+  const dir = path.join(ATTACHMENTS_ROOT, String(userId));
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function userAttachmentPath(userId, sha256) {
+  return path.join(userAttachmentDir(userId), String(sha256).toLowerCase());
+}
+
+function saveAttachmentBuffer(userId, buffer, { name, mime }) {
+  if (!Buffer.isBuffer(buffer) || buffer.length <= 0) {
+    const err = new Error("attachment_invalid");
+    err.code = "attachment_invalid";
+    throw err;
+  }
+  if (buffer.length > ATTACHMENT_MAX_BYTES) {
+    const err = new Error("attachment_too_large");
+    err.code = "attachment_too_large";
+    throw err;
+  }
+  const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
+  const dest = userAttachmentPath(userId, sha256);
+  if (!fs.existsSync(dest)) {
+    fs.writeFileSync(dest, buffer);
+  }
+  return {
+    id: sha256.slice(0, 12),
+    name: String(name || "file").slice(0, 255),
+    mime: String(mime || "application/octet-stream").slice(0, 120),
+    size: buffer.length,
+    sha256,
+    createdAt: nowIso(),
+  };
+}
+
+function userSessionReferencesAttachment(userId, sha256) {
+  const hash = String(sha256 || "")
+    .trim()
+    .toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(hash)) return false;
+  const rows = db
+    .prepare(
+      `SELECT attachments_json FROM sessions
+       WHERE user_id = ? AND deleted = 0`
+    )
+    .all(userId);
+  for (const row of rows) {
+    try {
+      const list = JSON.parse(row.attachments_json || "[]");
+      if (
+        Array.isArray(list) &&
+        list.some((a) => String(a?.sha256 || "").toLowerCase() === hash)
+      ) {
+        return true;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return false;
+}
+
+/** Read raw request body with size limit (for octet-stream uploads). */
+function readRequestBuffer(req, limit = ATTACHMENT_MAX_BYTES) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(Object.assign(new Error("attachment_too_large"), { code: "attachment_too_large" }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+/** Minimal multipart/form-data parser for a single "file" field. */
+function parseMultipartFile(req, limit = ATTACHMENT_MAX_BYTES) {
+  return new Promise((resolve, reject) => {
+    const contentType = String(req.headers["content-type"] || "");
+    const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+    if (!boundaryMatch) {
+      reject(Object.assign(new Error("attachment_invalid"), { code: "attachment_invalid" }));
+      return;
+    }
+    const boundary = boundaryMatch[1] || boundaryMatch[2];
+    readRequestBuffer(req, limit + 1024 * 256)
+      .then((buf) => {
+        const text = buf.toString("binary");
+        const parts = text.split(`--${boundary}`);
+        for (const part of parts) {
+          if (!part || part === "--\r\n" || part === "--") continue;
+          const sep = part.indexOf("\r\n\r\n");
+          if (sep < 0) continue;
+          const head = part.slice(0, sep);
+          if (!/name="file"/i.test(head) && !/filename="/i.test(head)) continue;
+          const nameMatch = head.match(/filename="([^"]*)"/i);
+          const mimeMatch = head.match(/Content-Type:\s*([^\r\n]+)/i);
+          let body = part.slice(sep + 4);
+          if (body.endsWith("\r\n")) body = body.slice(0, -2);
+          const buffer = Buffer.from(body, "binary");
+          if (buffer.length > limit) {
+            reject(
+              Object.assign(new Error("attachment_too_large"), {
+                code: "attachment_too_large",
+              })
+            );
+            return;
+          }
+          resolve({
+            buffer,
+            name: nameMatch ? nameMatch[1] : "file",
+            mime: mimeMatch ? mimeMatch[1].trim() : "application/octet-stream",
+          });
+          return;
+        }
+        reject(
+          Object.assign(new Error("attachment_invalid"), { code: "attachment_invalid" })
+        );
+      })
+      .catch(reject);
+  });
 }
 
 /** Sessions longer than this are outliers (e.g. overnight gaps) and excluded from stats. */
@@ -395,14 +583,16 @@ app.post("/api/sync/push", authRequired, (req, res) => {
   const stamp = nowIso();
   const upsert = db.prepare(`
     INSERT INTO sessions (
-      id, user_id, note, rounds, minutes, device,
+      id, user_id, note, details, attachments_json, rounds, minutes, device,
       started_at, ended_at, updated_at, deleted
     ) VALUES (
-      @id, @user_id, @note, @rounds, @minutes, @device,
+      @id, @user_id, @note, @details, @attachments_json, @rounds, @minutes, @device,
       @started_at, @ended_at, @updated_at, @deleted
     )
     ON CONFLICT(user_id, id) DO UPDATE SET
       note = excluded.note,
+      details = excluded.details,
+      attachments_json = excluded.attachments_json,
       rounds = excluded.rounds,
       minutes = excluded.minutes,
       device = excluded.device,
@@ -455,6 +645,73 @@ app.get("/api/stats/summary", authRequired, (req, res) => {
   res.json(buildSummary(listSessionsForUser(req.user.id)));
 });
 
+app.post("/api/attachments", authRequired, async (req, res) => {
+  try {
+    const contentType = String(req.headers["content-type"] || "");
+    let file;
+    if (contentType.includes("multipart/form-data")) {
+      file = await parseMultipartFile(req);
+    } else {
+      const buffer = await readRequestBuffer(req);
+      file = {
+        buffer,
+        name: decodeURIComponent(
+          String(req.headers["x-file-name"] || "file")
+        ),
+        mime: String(req.headers["x-file-mime"] || "application/octet-stream"),
+      };
+    }
+    const meta = saveAttachmentBuffer(req.user.id, file.buffer, file);
+    res.json({ ok: true, attachment: meta });
+  } catch (err) {
+    const code = err?.code || "server_error";
+    const status =
+      code === "attachment_too_large"
+        ? 413
+        : code === "attachment_invalid"
+          ? 400
+          : 500;
+    res.status(status).json(apiError(req, code in API_ERRORS.en ? code : "server_error"));
+  }
+});
+
+function guessMimeFromName(name) {
+  const ext = path.extname(String(name || "")).toLowerCase();
+  const map = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".svg": "image/svg+xml",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+  };
+  return map[ext] || "application/octet-stream";
+}
+
+app.get("/api/attachments/:sha256", authRequired, (req, res) => {
+  const sha256 = String(req.params.sha256 || "")
+    .trim()
+    .toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(sha256)) {
+    return res.status(400).json(apiError(req, "attachment_invalid"));
+  }
+  const filePath = userAttachmentPath(req.user.id, sha256);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json(apiError(req, "attachment_missing"));
+  }
+  const name = String(req.query.name || sha256).replace(/[\r\n"]/g, "");
+  const mime = guessMimeFromName(name);
+  res.setHeader("Content-Type", mime);
+  res.setHeader(
+    "Content-Disposition",
+    `${mime.startsWith("image/") ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}`
+  );
+  fs.createReadStream(filePath).pipe(res);
+});
+
 app.get("/api/public/:username", (req, res) => {
   const user = getUserByUsername(String(req.params.username || "").trim());
   if (!user || !user.is_public) {
@@ -466,6 +723,31 @@ app.get("/api/public/:username", (req, res) => {
     summary: buildSummary(sessions),
     sessions: sessions.slice(0, 200).map(rowToSession),
   });
+});
+
+app.get("/api/public/:username/attachments/:sha256", (req, res) => {
+  const user = getUserByUsername(String(req.params.username || "").trim());
+  if (!user || !user.is_public) {
+    return res.status(404).json(apiError(req, "public_not_found"));
+  }
+  const sha256 = String(req.params.sha256 || "")
+    .trim()
+    .toLowerCase();
+  if (!userSessionReferencesAttachment(user.id, sha256)) {
+    return res.status(404).json(apiError(req, "attachment_missing"));
+  }
+  const filePath = userAttachmentPath(user.id, sha256);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json(apiError(req, "attachment_missing"));
+  }
+  const name = String(req.query.name || sha256).replace(/[\r\n"]/g, "");
+  const mime = guessMimeFromName(name);
+  res.setHeader("Content-Type", mime);
+  res.setHeader(
+    "Content-Disposition",
+    `inline; filename*=UTF-8''${encodeURIComponent(name)}`
+  );
+  fs.createReadStream(filePath).pipe(res);
 });
 
 app.get("/api/public-users", (_req, res) => {

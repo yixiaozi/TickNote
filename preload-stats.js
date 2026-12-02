@@ -43,4 +43,13 @@ contextBridge.exposeInMainWorld("statsApi", {
     ipcRenderer.on("app:locale", listener);
     return () => ipcRenderer.removeListener("app:locale", listener);
   },
+  pickAttachments() {
+    return ipcRenderer.invoke("attachments:pick");
+  },
+  readAttachmentPreview(sha256) {
+    return ipcRenderer.invoke("attachments:read-preview", sha256);
+  },
+  openAttachment(sha256, name) {
+    return ipcRenderer.invoke("attachments:open", sha256, name);
+  },
 });

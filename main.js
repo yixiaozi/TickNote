@@ -12,6 +12,7 @@ const {
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const crypto = require("crypto");
 const {
   DEFAULT_API_BASE,
   createAccountClient,
@@ -117,6 +118,16 @@ function SESSIONS_PATH() {
 
 function DRAFT_PATH() {
   return path.join(getDataDir(), "draft.json");
+}
+
+function ATTACHMENTS_DIR() {
+  const dir = path.join(getDataDir(), "attachments");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function attachmentLocalPath(sha256) {
+  return path.join(ATTACHMENTS_DIR(), String(sha256 || "").toLowerCase());
 }
 
 function loadDataPathConfig() {
@@ -784,6 +795,11 @@ async function pushLocalSessions() {
     ...s,
     updatedAt: s.updatedAt || s.endedAt || s.startedAt || new Date().toISOString(),
   }));
+  for (const session of sessions) {
+    for (const att of normalizeAttachments(session.attachments)) {
+      await uploadAttachmentIfLoggedIn(att);
+    }
+  }
   await accountApi.push(sessions);
 }
 
@@ -801,6 +817,7 @@ async function pullRemoteSessions() {
   broadcastSessions(adjacent.sessions);
   lastSyncAt = payload.serverTime || new Date().toISOString();
   saveSettings();
+  ensureAttachmentsCached(adjacent.sessions).catch(() => {});
 
   // Another device just logged a session — drop local draft and restart timer
   // so wall-clock ranges do not overlap across clients.
@@ -892,13 +909,23 @@ function pinMainWindow() {
   mainWindow.setAlwaysOnTop(true, "screen-saver");
   mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   mainWindow.setSkipTaskbar(true);
+  // Main's SetWindowPos can demote other always-on-top windows on Windows;
+  // re-assert the stats pin without touching blur/focus handlers (those break screenshots).
+  pinStatsWindow();
+}
+
+/** Re-assert history window topmost when prefs say so. Safe to call often. */
+function pinStatsWindow() {
+  if (!statsWindow || statsWindow.isDestroyed()) return;
+  if (!statsPrefs.alwaysOnTop) return;
+  // "floating" stays above normal apps but remains capturable by Win screenshots.
+  // Avoid "screen-saver" — that layer sits above snipping tools and often won't capture.
+  statsWindow.setAlwaysOnTop(true, "floating");
 }
 
 function applyStatsWindowPrefs() {
   if (!statsWindow || statsWindow.isDestroyed()) return;
 
-  // "floating" stays above normal apps but remains capturable by Win screenshots.
-  // Avoid "screen-saver" — that layer sits above snipping tools and often won't capture.
   statsWindow.setAlwaysOnTop(Boolean(statsPrefs.alwaysOnTop), "floating");
   statsWindow.setOpacity(statsPrefs.opacity);
   statsWindow.setMovable(!statsPrefs.locked);
@@ -939,9 +966,92 @@ function sessionsFingerprint(sessions) {
   return sessions
     .map(
       (s) =>
-        `${s.id}|${s.updatedAt || ""}|${s.note || ""}|${s.minutes || 0}|${s.deleted ? 1 : 0}`
+        `${s.id}|${s.updatedAt || ""}|${s.note || ""}|${String(s.details || "").length}|${
+          Array.isArray(s.attachments) ? s.attachments.length : 0
+        }|${s.minutes || 0}|${s.deleted ? 1 : 0}`
     )
     .join(";");
+}
+
+function guessMimeFromName(name) {
+  const ext = path.extname(String(name || "")).toLowerCase();
+  const map = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".svg": "image/svg+xml",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".md": "text/plain",
+    ".zip": "application/zip",
+  };
+  return map[ext] || "application/octet-stream";
+}
+
+function isImageMime(mime, name) {
+  if (String(mime || "").startsWith("image/")) return true;
+  return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(String(name || ""));
+}
+
+function storeAttachmentBuffer(buffer, { name, mime } = {}) {
+  if (!Buffer.isBuffer(buffer) || buffer.length <= 0) {
+    throw new Error("Invalid attachment");
+  }
+  if (buffer.length > ATTACHMENT_MAX_BYTES) {
+    throw new Error("Attachment too large (max 10MB)");
+  }
+  const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
+  const dest = attachmentLocalPath(sha256);
+  if (!fs.existsSync(dest)) {
+    fs.writeFileSync(dest, buffer);
+  }
+  return {
+    id: sha256.slice(0, 12),
+    name: String(name || "file").slice(0, 255),
+    mime: String(mime || guessMimeFromName(name)).slice(0, 120),
+    size: buffer.length,
+    sha256,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+async function uploadAttachmentIfLoggedIn(meta) {
+  if (!accountToken || !meta?.sha256) return meta;
+  const localPath = attachmentLocalPath(meta.sha256);
+  if (!fs.existsSync(localPath)) return meta;
+  try {
+    const buffer = fs.readFileSync(localPath);
+    const result = await accountApi.uploadAttachment(buffer, {
+      name: meta.name,
+      mime: meta.mime,
+    });
+    return result?.attachment || meta;
+  } catch {
+    return meta;
+  }
+}
+
+async function ensureAttachmentsCached(sessions) {
+  if (!accountToken) return;
+  const missing = [];
+  for (const session of sessions || []) {
+    for (const att of normalizeAttachments(session.attachments)) {
+      if (!fs.existsSync(attachmentLocalPath(att.sha256))) {
+        missing.push(att);
+      }
+    }
+  }
+  for (const att of missing) {
+    try {
+      const buffer = await accountApi.downloadAttachment(att.sha256, att.name);
+      fs.writeFileSync(attachmentLocalPath(att.sha256), buffer);
+    } catch {
+      // Offline or remote missing — ignore.
+    }
+  }
 }
 
 let lastBroadcastFingerprint = "";
@@ -1019,6 +1129,9 @@ function applyMiniLayout(enteringMini) {
       false
     );
   }
+
+  // setBounds can drop Z-order on Windows; restore pin if still enabled.
+  pinStatsWindow();
 }
 
 function minutesFromRange(startedAt, endedAt, fallback = 0) {
@@ -1045,6 +1158,46 @@ function noteMergeKey(note) {
   const n = String(note || "").trim();
   if (!n || n === "未命名" || n === "Untitled") return "";
   return n;
+}
+
+const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+const DETAILS_MAX_CHARS = 50_000;
+
+function normalizeDetails(text) {
+  return String(text || "").slice(0, DETAILS_MAX_CHARS);
+}
+
+function normalizeAttachments(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const sha256 = String(raw.sha256 || "")
+      .trim()
+      .toLowerCase();
+    const id = String(raw.id || sha256 || "").trim();
+    if (!sha256 || !/^[a-f0-9]{64}$/.test(sha256)) continue;
+    if (seen.has(sha256)) continue;
+    seen.add(sha256);
+    out.push({
+      id: id || sha256,
+      name: String(raw.name || "file").slice(0, 255),
+      mime: String(raw.mime || "application/octet-stream").slice(0, 120),
+      size: Math.max(0, Number(raw.size) || 0),
+      sha256,
+      createdAt: String(raw.createdAt || new Date().toISOString()),
+    });
+  }
+  return out.slice(0, 40);
+}
+
+function sessionHasBlogContent(session) {
+  if (!session) return false;
+  if (String(session.details || "").trim()) return true;
+  return (
+    Array.isArray(session.attachments) && session.attachments.length > 0
+  );
 }
 
 function sessionRangeMs(session) {
@@ -1098,6 +1251,8 @@ function mergeAdjacentIdenticalSessions(sessions) {
         const other = ordered[j];
         if (!other || absorbed.has(other.id) || other.id === cur.id) continue;
         if (noteMergeKey(other.note) !== key) continue;
+        // Never merge blog entries (details/attachments) into adjacent blocks.
+        if (sessionHasBlogContent(cur) || sessionHasBlogContent(other)) continue;
         const otherDevice = String(other.device || "").trim();
         if (device && otherDevice && device !== otherDevice) continue;
 
@@ -1114,6 +1269,8 @@ function mergeAdjacentIdenticalSessions(sessions) {
         cur = {
           ...cur,
           note: cur.note || other.note || "",
+          details: "",
+          attachments: [],
           startedAt,
           endedAt,
           // Wall-clock span is the source of truth (do not sum overlapping minutes).
@@ -1209,6 +1366,8 @@ function normalizeSession(session, existingId) {
   return {
     id: existingId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     note: String(session.note || "").trim() || t("common.unnamed"),
+    details: normalizeDetails(session.details),
+    attachments: normalizeAttachments(session.attachments),
     rounds: Math.max(0, Number(session.rounds) || 0),
     minutes,
     device,
@@ -1228,6 +1387,189 @@ function isMeaningful(session) {
   return minutes >= 0.2;
 }
 
+function newSessionId() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * Parse a leading compact duration: 6m / 2h / 2h3m.
+ * Returns null when the segment has no duration prefix.
+ */
+function parseNoteDurationPrefix(text) {
+  const raw = String(text || "");
+  const match = raw.match(
+    /^\s*(?:(\d+)h(\d+(?:\.\d+)?)m|(\d+)h|(\d+(?:\.\d+)?)m)\s*(.*)$/i
+  );
+  if (!match) return null;
+  let minutes = 0;
+  if (match[1] != null) {
+    minutes = Number(match[1]) * 60 + Number(match[2] || 0);
+  } else if (match[3] != null) {
+    minutes = Number(match[3]) * 60;
+  } else {
+    minutes = Number(match[4] || 0);
+  }
+  if (!Number.isFinite(minutes) || minutes < 0) return null;
+  return {
+    minutes: Math.round(minutes * 10) / 10,
+    note: String(match[5] || "").trim(),
+  };
+}
+
+/**
+ * Split note by `|` when at least one segment has a duration prefix.
+ * Example: "6m 吃饭|2h3m 睡觉" / "9m 吃饭|睡觉"
+ */
+function parseNotePipeSegments(note) {
+  const text = String(note || "").trim();
+  if (!text.includes("|")) return null;
+  const parts = text
+    .split("|")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length < 2) return null;
+
+  const segments = parts.map((part) => {
+    const parsed = parseNoteDurationPrefix(part);
+    if (!parsed) return { minutes: null, note: part };
+    return {
+      minutes: parsed.minutes,
+      note: parsed.note || t("common.unnamed"),
+    };
+  });
+
+  if (!segments.some((seg) => seg.minutes != null && seg.minutes > 0)) {
+    return null;
+  }
+  return segments;
+}
+
+/** Allocate wall minutes left-to-right; unspecified / leftover goes to last open slot. */
+function allocatePipeSegmentMinutes(segments, totalMinutes) {
+  const total = Math.max(0, Math.round((Number(totalMinutes) || 0) * 10) / 10);
+  const allocated = segments.map(() => 0);
+  let remaining = total;
+
+  for (let i = 0; i < segments.length; i += 1) {
+    if (segments[i].minutes == null) continue;
+    const want = Math.max(0, Number(segments[i].minutes) || 0);
+    const take = Math.min(want, remaining);
+    allocated[i] = take;
+    remaining = Math.round((remaining - take) * 10) / 10;
+  }
+
+  const unfixed = [];
+  for (let i = 0; i < segments.length; i += 1) {
+    if (segments[i].minutes == null) unfixed.push(i);
+  }
+  if (unfixed.length > 0) {
+    const idx = unfixed[unfixed.length - 1];
+    allocated[idx] = Math.round((allocated[idx] + remaining) * 10) / 10;
+  } else if (remaining > 0 && segments.length > 0) {
+    const last = segments.length - 1;
+    allocated[last] = Math.round((allocated[last] + remaining) * 10) / 10;
+  }
+
+  return allocated;
+}
+
+/**
+ * Expand one session into multiple when note uses duration|pipe syntax.
+ * Always returns at least one normalized session.
+ */
+function expandSessionByNotePipe(session, existingId) {
+  const base = normalizeSession(session, existingId || session?.id);
+  const segments = parseNotePipeSegments(base.note);
+  if (!segments) return [base];
+
+  let startMs = new Date(base.startedAt || base.endedAt || 0).getTime();
+  let endMs = new Date(base.endedAt || base.startedAt || 0).getTime();
+  if (Number.isNaN(startMs)) startMs = Date.now();
+  if (Number.isNaN(endMs) || endMs <= startMs) {
+    endMs = startMs + Math.max(0, Number(base.minutes) || 0) * 60_000;
+  }
+  const totalMs = Math.max(0, endMs - startMs);
+  const totalMinutes = minutesFromRange(
+    new Date(startMs).toISOString(),
+    new Date(endMs).toISOString(),
+    base.minutes
+  );
+  const allocated = allocatePipeSegmentMinutes(segments, totalMinutes);
+
+  const pieces = [];
+  for (let i = 0; i < segments.length; i += 1) {
+    const mins = allocated[i];
+    if (mins < 0.2) continue;
+    pieces.push({
+      note: String(segments[i].note || "").trim() || t("common.unnamed"),
+      minutes: mins,
+    });
+  }
+
+  if (pieces.length <= 1) {
+    if (pieces.length === 1) {
+      return [
+        normalizeSession(
+          {
+            ...base,
+            note: pieces[0].note,
+            startedAt: new Date(startMs).toISOString(),
+            endedAt: new Date(endMs).toISOString(),
+          },
+          existingId || base.id
+        ),
+      ];
+    }
+    return [base];
+  }
+
+  const sumMins = pieces.reduce((sum, piece) => sum + piece.minutes, 0) || 1;
+  const totalRounds = Math.max(0, Number(base.rounds) || 0);
+  let cursor = startMs;
+  let roundsLeft = totalRounds;
+  const out = [];
+
+  for (let i = 0; i < pieces.length; i += 1) {
+    const isLast = i === pieces.length - 1;
+    let sliceMs;
+    if (isLast) {
+      sliceMs = Math.max(0, endMs - cursor);
+    } else {
+      sliceMs = Math.round((totalMs * pieces[i].minutes) / sumMins);
+      sliceMs = Math.min(sliceMs, Math.max(0, endMs - cursor));
+    }
+    const segStart = cursor;
+    const segEnd = cursor + sliceMs;
+    cursor = segEnd;
+
+    let rounds;
+    if (isLast) {
+      rounds = roundsLeft;
+    } else {
+      rounds = Math.round((totalRounds * pieces[i].minutes) / sumMins);
+      rounds = Math.max(0, Math.min(rounds, roundsLeft));
+      roundsLeft -= rounds;
+    }
+
+    const id = i === 0 && (existingId || base.id) ? existingId || base.id : newSessionId();
+    out.push(
+      normalizeSession(
+        {
+          note: pieces[i].note,
+          rounds,
+          device: base.device,
+          startedAt: new Date(segStart).toISOString(),
+          endedAt: new Date(segEnd).toISOString(),
+          updatedAt: base.updatedAt || new Date().toISOString(),
+        },
+        id
+      )
+    );
+  }
+
+  return out;
+}
+
 /** Promote unfinished draft into permanent history. Returns true if saved. */
 function promoteDraftToSession() {
   const draft = loadDraft();
@@ -1237,15 +1579,15 @@ function promoteDraftToSession() {
   }
 
   const sessions = loadSessions();
-  sessions.unshift(
-    normalizeSession({
-      ...draft,
-      endedAt: draft.endedAt || draft.updatedAt || new Date().toISOString(),
-    })
-  );
-  saveSessions(sessions);
+  const expanded = expandSessionByNotePipe({
+    ...draft,
+    endedAt: draft.endedAt || draft.updatedAt || new Date().toISOString(),
+  });
+  sessions.unshift(...expanded);
+  const merged = mergeAdjacentIdenticalSessions(sessions);
+  saveSessions(merged.sessions);
   clearDraft();
-  broadcastSessions(sessions);
+  broadcastSessions(merged.sessions, { force: true });
   return true;
 }
 
@@ -1368,10 +1710,18 @@ function openStatsWindow() {
   statsWindow.once("ready-to-show", () => {
     applyStatsWindowPrefs();
     statsWindow?.show();
+    // Windows sometimes ignores the first always-on-top before the window is shown.
+    setTimeout(pinStatsWindow, 0);
+    setTimeout(pinStatsWindow, 80);
   });
 
   // Do not re-pin on blur/focus: repeatedly calling setAlwaysOnTop reshuffles the
-  // window layer and breaks screenshot tools while pinned.
+  // window layer and breaks screenshot tools while pinned. Re-assert instead from
+  // pinMainWindow / setBounds / show (see pinStatsWindow).
+
+  statsWindow.on("show", () => {
+    pinStatsWindow();
+  });
 
   statsWindow.on("moved", () => {
     rememberStatsBounds();
@@ -1876,7 +2226,8 @@ ipcMain.handle("sessions:add", (_event, session) => {
   }
 
   const sessions = loadSessions();
-  sessions.unshift(normalizeSession(session));
+  const expanded = expandSessionByNotePipe(session);
+  sessions.unshift(...expanded);
   const merged = mergeAdjacentIdenticalSessions(sessions);
   saveSessions(merged.sessions);
   clearDraft();
@@ -1894,10 +2245,16 @@ ipcMain.handle("sessions:update", (_event, payload) => {
 
   const current = sessions[index];
   const now = new Date().toISOString();
-  sessions[index] = normalizeSession(
+  const next = normalizeSession(
     {
       ...current,
       note: payload.note !== undefined ? payload.note : current.note,
+      details:
+        payload.details !== undefined ? payload.details : current.details,
+      attachments:
+        payload.attachments !== undefined
+          ? payload.attachments
+          : current.attachments,
       rounds: payload.rounds !== undefined ? payload.rounds : current.rounds,
       minutes: payload.minutes !== undefined ? payload.minutes : current.minutes,
       device: current.device || getDeviceLabel(),
@@ -1909,15 +2266,29 @@ ipcMain.handle("sessions:update", (_event, payload) => {
     current.id
   );
 
-  saveSessions(sessions);
-  // Skip immediate broadcast: caller already has return value; avoids list flash
-  // while focus leaves the note. Sync will broadcast only if merge changes data.
-  lastBroadcastFingerprint = sessionsFingerprint(sessions);
+  let didSplit = false;
+  if (payload.note !== undefined && parseNotePipeSegments(next.note)) {
+    const expanded = expandSessionByNotePipe(next, current.id);
+    didSplit = expanded.length > 1;
+    sessions.splice(index, 1, ...expanded);
+  } else {
+    sessions[index] = next;
+  }
+
+  const merged = mergeAdjacentIdenticalSessions(sessions);
+  saveSessions(merged.sessions);
+  if (didSplit || merged.changed) {
+    broadcastSessions(merged.sessions, { force: true });
+  } else {
+    // Skip immediate broadcast: caller already has return value; avoids list flash
+    // while focus leaves the note. Sync will broadcast only if merge changes data.
+    lastBroadcastFingerprint = sessionsFingerprint(merged.sessions);
+  }
   // Push first so remote gets the edit before any pull/merge.
   pushLocalSessions()
     .then(() => syncNow({ quiet: true }))
     .catch(() => {});
-  return sessions;
+  return merged.sessions;
 });
 
 ipcMain.handle("sessions:save-draft", (_event, draft) => {
@@ -1940,6 +2311,94 @@ ipcMain.handle("sessions:save-draft", (_event, draft) => {
 ipcMain.handle("sessions:clear-draft", () => {
   clearDraft();
   return true;
+});
+
+ipcMain.handle("attachments:pick", async () => {
+  const parent =
+    statsWindow && !statsWindow.isDestroyed() ? statsWindow : mainWindow;
+  const result = await dialog.showOpenDialog(parent || undefined, {
+    properties: ["openFile", "multiSelections"],
+    filters: [
+      { name: "All Files", extensions: ["*"] },
+      {
+        name: "Images",
+        extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"],
+      },
+    ],
+  });
+  if (result.canceled || !result.filePaths?.length) return [];
+
+  const metas = [];
+  for (const filePath of result.filePaths) {
+    try {
+      const buffer = fs.readFileSync(filePath);
+      const name = path.basename(filePath);
+      const meta = storeAttachmentBuffer(buffer, {
+        name,
+        mime: guessMimeFromName(name),
+      });
+      const uploaded = await uploadAttachmentIfLoggedIn(meta);
+      metas.push(uploaded);
+    } catch (err) {
+      dialog.showErrorBox(
+        t("dialog.attach_fail_title"),
+        err.message || String(err)
+      );
+    }
+  }
+  return metas;
+});
+
+ipcMain.handle("attachments:read-preview", (_event, sha256) => {
+  const hash = String(sha256 || "")
+    .trim()
+    .toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(hash)) return null;
+  const filePath = attachmentLocalPath(hash);
+  if (!fs.existsSync(filePath)) return null;
+  const buffer = fs.readFileSync(filePath);
+  if (buffer.length > ATTACHMENT_MAX_BYTES) return null;
+  return `data:application/octet-stream;base64,${buffer.toString("base64")}`;
+});
+
+ipcMain.handle("attachments:open", async (_event, sha256, name) => {
+  const hash = String(sha256 || "")
+    .trim()
+    .toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(hash)) return false;
+  let filePath = attachmentLocalPath(hash);
+  if (!fs.existsSync(filePath) && accountToken) {
+    try {
+      const buffer = await accountApi.downloadAttachment(hash, name);
+      fs.writeFileSync(filePath, buffer);
+    } catch {
+      return false;
+    }
+  }
+  if (!fs.existsSync(filePath)) return false;
+  const openTarget = filePath;
+  if (name) {
+    const safe = String(name).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_");
+    const linked = path.join(ATTACHMENTS_DIR(), `${hash.slice(0, 8)}-${safe}`);
+    try {
+      if (!fs.existsSync(linked)) fs.copyFileSync(filePath, linked);
+      await shell.openPath(linked);
+      return true;
+    } catch {
+      // fall through
+    }
+  }
+  await shell.openPath(openTarget);
+  return true;
+});
+
+ipcMain.handle("attachments:local-path", (_event, sha256) => {
+  const hash = String(sha256 || "")
+    .trim()
+    .toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(hash)) return null;
+  const filePath = attachmentLocalPath(hash);
+  return fs.existsSync(filePath) ? filePath : null;
 });
 
 ipcMain.on("stats:open", () => {

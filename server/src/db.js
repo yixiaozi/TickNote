@@ -52,5 +52,7 @@ ensureColumn("users", "bio", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("users", "is_public", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("users", "public_title", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("users", "mcp_token", "TEXT");
+ensureColumn("sessions", "details", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("sessions", "attachments_json", "TEXT NOT NULL DEFAULT '[]'");
 
 module.exports = { db, DB_PATH, DATA_DIR };

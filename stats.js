@@ -28,6 +28,15 @@ const navLineEl = document.getElementById("navLine");
 const searchLineEl = document.getElementById("searchLine");
 const searchInput = document.getElementById("searchInput");
 const searchClearBtn = document.getElementById("searchClearBtn");
+const detailOverlay = document.getElementById("detailOverlay");
+const detailTitle = document.getElementById("detailTitle");
+const detailMeta = document.getElementById("detailMeta");
+const detailNoteInput = document.getElementById("detailNoteInput");
+const detailBodyInput = document.getElementById("detailBodyInput");
+const detailAttachList = document.getElementById("detailAttachList");
+const detailCloseBtn = document.getElementById("detailCloseBtn");
+const detailAddAttachBtn = document.getElementById("detailAddAttachBtn");
+const detailSaveBtn = document.getElementById("detailSaveBtn");
 
 let sessionsCache = [];
 let selectedDate = toDateKey(new Date());
@@ -37,6 +46,10 @@ let calendarMonth = startOfMonth(new Date());
 let calendarOpen = false;
 let searchOpen = false;
 let searchQuery = "";
+/** @type {string | null} */
+let detailSessionId = null;
+/** @type {Array<{id:string,name:string,mime:string,size:number,sha256:string,createdAt:string}>} */
+let detailAttachments = [];
 let prefs = {
   alwaysOnTop: false,
   locked: false,
@@ -422,11 +435,30 @@ function parseSearchQuery(query) {
 function sessionSearchHaystack(session) {
   return [
     String(session.note || ""),
+    String(session.details || ""),
     String(session.device || ""),
     toDateKey(sessionTime(session)),
   ]
     .join("\n")
     .toLowerCase();
+}
+
+function sessionHasBlog(session) {
+  if (!session || session.isGap) return false;
+  if (String(session.details || "").trim()) return true;
+  return Array.isArray(session.attachments) && session.attachments.length > 0;
+}
+
+function formatBytes(size) {
+  const n = Math.max(0, Number(size) || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round((n / 1024) * 10) / 10} KB`;
+  return `${Math.round((n / (1024 * 1024)) * 10) / 10} MB`;
+}
+
+function isImageAttachment(att) {
+  if (String(att?.mime || "").startsWith("image/")) return true;
+  return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(String(att?.name || ""));
 }
 
 function highlightSearchHtml(text, includeTerms) {
@@ -494,6 +526,18 @@ function renderRecordItems(items, highlightTerms = []) {
         : "";
       const gapSave = t("stats.gap_save");
       const gapDismiss = t("stats.gap_dismiss");
+      const hasBlog = sessionHasBlog(session);
+      const blogMark = hasBlog
+        ? `<div class="record-blog-mark" title="${escapeHtml(t("stats.detail_has_blog"))}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v2H4V4zm0 4h10v2H4V8zm0 4h16v2H4v-2zm0 4h10v2H4v-2z"/></svg>
+            <span>${
+              Array.isArray(session.attachments) && session.attachments.length
+                ? t("stats.detail_mark_files", { n: session.attachments.length })
+                : t("stats.detail_mark")
+            }</span>
+          </div>`
+        : "";
+      const detailOpen = t("stats.detail_open");
       const actions = isGap
         ? `<div class="record-actions">
             <button class="gap-icon-btn save" type="button" data-fill-gap="${escapeHtml(session.id)}" title="${escapeHtml(gapSave)}" aria-label="${escapeHtml(gapSave)}">
@@ -503,13 +547,18 @@ function renderRecordItems(items, highlightTerms = []) {
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l1 2h4v2H4V6h4l1-2zm1 6h2v8h-2v-8zm4 0h2v8h-2v-8zM7 10h2v8H7v-8zm-1 12h12l1-12H5l1 12z"/></svg>
             </button>
           </div>`
-        : "";
+        : `<div class="record-actions">
+            <button class="detail-btn" type="button" data-open-detail="${escapeHtml(session.id)}" title="${escapeHtml(detailOpen)}" aria-label="${escapeHtml(detailOpen)}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm2 4v2h10V8H7zm0 4v2h7v-2H7z"/></svg>
+            </button>
+          </div>`;
       return `
-        <article class="record${isGap ? " gap" : ""}" data-id="${escapeHtml(session.id)}" data-gap="${isGap ? "1" : "0"}">
+        <article class="record${isGap ? " gap" : ""}${hasBlog ? " has-blog" : ""}" data-id="${escapeHtml(session.id)}" data-gap="${isGap ? "1" : "0"}">
           <div class="record-time">
             ${datePart}
             <div class="record-range">${start}→${end}</div>
             ${devicePart}
+            ${blogMark}
           </div>
           <div class="record-stats">${formatDuration(minutes)}</div>
           <div class="record-main">
@@ -710,9 +759,110 @@ async function saveNote(sessionId, note) {
     id: sessionId,
     note: cleaned,
   });
-  sessionsCache = Array.isArray(sessions) ? sessions : sessionsCache;
-  const current = sessionsCache.find((s) => s.id === sessionId);
-  if (current) current.note = cleaned;
+  if (!Array.isArray(sessions)) return;
+  // Rebuild list so duration|pipe splits appear as separate records.
+  setSessions(sessions);
+}
+
+function closeDetailPanel() {
+  detailSessionId = null;
+  detailAttachments = [];
+  detailOverlay?.classList.add("hidden");
+  detailOverlay?.setAttribute("aria-hidden", "true");
+}
+
+async function renderDetailAttachments() {
+  if (!detailAttachList) return;
+  if (!detailAttachments.length) {
+    detailAttachList.innerHTML = `<div class="muted" style="font-size:12px">${escapeHtml(
+      t("stats.detail_no_files")
+    )}</div>`;
+    return;
+  }
+
+  const parts = [];
+  for (const att of detailAttachments) {
+    let thumb = `<div class="detail-attach-thumb">${escapeHtml(
+      (att.name || "file").slice(0, 4)
+    )}</div>`;
+    if (isImageAttachment(att) && window.statsApi?.readAttachmentPreview) {
+      try {
+        const dataUrl = await window.statsApi.readAttachmentPreview(att.sha256);
+        if (dataUrl) {
+          const mime = att.mime?.startsWith("image/")
+            ? att.mime
+            : "image/png";
+          const src = dataUrl.replace(
+            /^data:application\/octet-stream/,
+            `data:${mime}`
+          );
+          thumb = `<div class="detail-attach-thumb"><img src="${src}" alt="" /></div>`;
+        }
+      } catch {
+        // keep placeholder
+      }
+    }
+    parts.push(`
+      <div class="detail-attach-item" data-sha="${escapeHtml(att.sha256)}">
+        ${thumb}
+        <div>
+          <div class="detail-attach-name" title="${escapeHtml(att.name)}">${escapeHtml(
+            att.name
+          )}</div>
+          <div class="detail-attach-size">${escapeHtml(formatBytes(att.size))}</div>
+        </div>
+        <div class="detail-attach-actions">
+          <button class="ghost-btn" type="button" data-open-attach="${escapeHtml(
+            att.sha256
+          )}" data-i18n-skip="1">${escapeHtml(t("stats.detail_open_file"))}</button>
+          <button class="ghost-btn" type="button" data-remove-attach="${escapeHtml(
+            att.sha256
+          )}" data-i18n-skip="1">${escapeHtml(t("stats.detail_remove_file"))}</button>
+        </div>
+      </div>`);
+  }
+  detailAttachList.innerHTML = parts.join("");
+}
+
+async function openDetailPanel(sessionId) {
+  if (prefs.mini) return;
+  const session = sessionsCache.find((s) => s.id === sessionId);
+  if (!session || session.isGap) return;
+
+  detailSessionId = sessionId;
+  detailAttachments = Array.isArray(session.attachments)
+    ? [...session.attachments]
+    : [];
+  const start = session.startedAt
+    ? formatClock(new Date(session.startedAt))
+    : t("common.dash");
+  const end = formatClock(sessionTime(session));
+  if (detailTitle) detailTitle.textContent = session.note || t("common.unnamed");
+  if (detailMeta) {
+    detailMeta.textContent = `${start} → ${end} · ${formatDuration(
+      sessionMinutes(session)
+    )}`;
+  }
+  if (detailNoteInput) detailNoteInput.value = session.note || "";
+  if (detailBodyInput) detailBodyInput.value = session.details || "";
+  detailOverlay?.classList.remove("hidden");
+  detailOverlay?.setAttribute("aria-hidden", "false");
+  await renderDetailAttachments();
+  detailBodyInput?.focus();
+}
+
+async function saveDetailPanel() {
+  if (!detailSessionId) return;
+  const note = (detailNoteInput?.value || "").trim() || t("common.unnamed");
+  const details = detailBodyInput?.value || "";
+  const sessions = await window.statsApi.update({
+    id: detailSessionId,
+    note,
+    details,
+    attachments: detailAttachments,
+  });
+  if (Array.isArray(sessions)) setSessions(sessions);
+  closeDetailPanel();
 }
 
 async function fillGapFromNote(noteEl, { force = false } = {}) {
@@ -766,6 +916,14 @@ recordListEl.addEventListener("click", async (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
 
+  const detailBtn = target.closest("[data-open-detail]");
+  if (detailBtn instanceof HTMLElement && detailBtn.dataset.openDetail) {
+    event.preventDefault();
+    event.stopPropagation();
+    await openDetailPanel(detailBtn.dataset.openDetail);
+    return;
+  }
+
   const dismissBtn = target.closest("[data-dismiss-gap]");
   if (dismissBtn instanceof HTMLElement && dismissBtn.dataset.dismissGap) {
     event.preventDefault();
@@ -787,6 +945,48 @@ recordListEl.addEventListener("click", async (event) => {
     if (noteEl instanceof HTMLElement) {
       await fillGapFromNote(noteEl, { force: true });
     }
+  }
+});
+
+detailCloseBtn?.addEventListener("click", () => closeDetailPanel());
+detailOverlay?.addEventListener("click", (event) => {
+  if (event.target === detailOverlay) closeDetailPanel();
+});
+detailSaveBtn?.addEventListener("click", () => {
+  saveDetailPanel().catch(() => {});
+});
+detailAddAttachBtn?.addEventListener("click", async () => {
+  if (!window.statsApi?.pickAttachments) return;
+  const added = await window.statsApi.pickAttachments();
+  if (!Array.isArray(added) || !added.length) return;
+  const seen = new Set(detailAttachments.map((a) => a.sha256));
+  for (const att of added) {
+    if (!att?.sha256 || seen.has(att.sha256)) continue;
+    seen.add(att.sha256);
+    detailAttachments.push(att);
+  }
+  await renderDetailAttachments();
+});
+detailAttachList?.addEventListener("click", async (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const openBtn = target.closest("[data-open-attach]");
+  if (openBtn instanceof HTMLElement && openBtn.dataset.openAttach) {
+    const sha = openBtn.dataset.openAttach;
+    const att = detailAttachments.find((a) => a.sha256 === sha);
+    await window.statsApi?.openAttachment?.(sha, att?.name);
+    return;
+  }
+  const removeBtn = target.closest("[data-remove-attach]");
+  if (removeBtn instanceof HTMLElement && removeBtn.dataset.removeAttach) {
+    const sha = removeBtn.dataset.removeAttach;
+    detailAttachments = detailAttachments.filter((a) => a.sha256 !== sha);
+    await renderDetailAttachments();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && detailSessionId) {
+    closeDetailPanel();
   }
 });
 

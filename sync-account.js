@@ -46,6 +46,51 @@ function requestJson(baseUrl, method, pathName, { token, body, locale } = {}) {
   });
 }
 
+function requestBinary(
+  baseUrl,
+  method,
+  pathName,
+  { token, body, headers = {}, locale } = {}
+) {
+  const url = new URL(pathName, baseUrl.replace(/\/$/, "/"));
+  return new Promise((resolve, reject) => {
+    const req = net.request({
+      method,
+      url: url.toString(),
+    });
+    if (token) req.setHeader("Authorization", `Bearer ${token}`);
+    if (locale) req.setHeader("X-TickNote-Locale", locale);
+    for (const [key, value] of Object.entries(headers)) {
+      if (value != null) req.setHeader(key, String(value));
+    }
+
+    const chunks = [];
+    req.on("response", (res) => {
+      res.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+      res.on("end", () => {
+        const buffer = Buffer.concat(chunks);
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          resolve({ buffer, statusCode: res.statusCode, headers: res.headers });
+          return;
+        }
+        let message = `Request failed (${res.statusCode})`;
+        try {
+          const data = JSON.parse(buffer.toString("utf8"));
+          message = data.error || data.errorKey || message;
+        } catch {
+          // ignore
+        }
+        reject(new Error(message));
+      });
+    });
+    req.on("error", reject);
+    if (body !== undefined) {
+      req.write(Buffer.isBuffer(body) ? body : Buffer.from(body));
+    }
+    req.end();
+  });
+}
+
 function createAccountClient(getState) {
   async function api(method, pathName, options = {}) {
     const { apiBase, token, locale } = getState();
@@ -80,6 +125,40 @@ function createAccountClient(getState) {
       const q = since ? `?since=${encodeURIComponent(since)}` : "";
       return api("GET", `/api/sync/pull${q}`);
     },
+    async uploadAttachment(buffer, { name, mime } = {}) {
+      const { apiBase, token, locale } = getState();
+      const result = await requestBinary(
+        apiBase || DEFAULT_API_BASE,
+        "POST",
+        "/api/attachments",
+        {
+          token,
+          locale: locale || "en",
+          body: buffer,
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "X-File-Name": encodeURIComponent(name || "file"),
+            "X-File-Mime": mime || "application/octet-stream",
+          },
+        }
+      );
+      try {
+        return JSON.parse(result.buffer.toString("utf8"));
+      } catch {
+        throw new Error("Invalid attachment upload response");
+      }
+    },
+    async downloadAttachment(sha256, name) {
+      const { apiBase, token, locale } = getState();
+      const q = name ? `?name=${encodeURIComponent(name)}` : "";
+      const result = await requestBinary(
+        apiBase || DEFAULT_API_BASE,
+        "GET",
+        `/api/attachments/${encodeURIComponent(sha256)}${q}`,
+        { token, locale: locale || "en" }
+      );
+      return result.buffer;
+    },
   };
 }
 
@@ -106,12 +185,17 @@ function mergeSessions(localSessions, remoteSessions) {
       map.set(remote.id, {
         id: remote.id,
         note: remote.note,
+        details: remote.details != null ? remote.details : local?.details || "",
+        attachments: Array.isArray(remote.attachments)
+          ? remote.attachments
+          : local?.attachments || [],
         rounds: remote.rounds,
         minutes: remote.minutes,
         device: remote.device || "",
         startedAt: remote.startedAt || null,
         endedAt: remote.endedAt || null,
         updatedAt: remote.updatedAt || remote.endedAt || null,
+        deleted: remote.deleted,
       });
     }
   }

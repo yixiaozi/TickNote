@@ -42,7 +42,9 @@ function renderProfile(data) {
     "minutes"
   );
   renderBars(deviceChart, summary.devices || [], "device", "minutes");
-  renderSessions(sessionList, data.sessions || [], sessionCount);
+  renderSessions(sessionList, data.sessions || [], sessionCount, {
+    publicUsername: profile.username,
+  });
 }
 
 function renderError(err) {

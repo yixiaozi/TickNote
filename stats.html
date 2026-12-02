@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self'; script-src 'self'"
+      content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title data-i18n="stats.title">TickNote Stats</title>
@@ -208,6 +208,57 @@
     </div>
     <div id="miniEmpty" class="empty hidden" data-i18n="stats.empty_mini">
       No records yet.
+    </div>
+
+    <div id="detailOverlay" class="detail-overlay hidden" aria-hidden="true">
+      <aside id="detailPanel" class="detail-panel" role="dialog" aria-modal="true">
+        <div class="detail-head">
+          <div>
+            <p class="detail-kicker" data-i18n="stats.detail_kicker">Session detail</p>
+            <h2 id="detailTitle" class="detail-title">—</h2>
+            <p id="detailMeta" class="detail-meta"></p>
+          </div>
+          <button
+            id="detailCloseBtn"
+            class="tool-btn"
+            type="button"
+            title="Close"
+            aria-label="Close"
+            data-i18n-title="stats.detail_close"
+            data-i18n-aria="stats.detail_close"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6 6.4 5z"/></svg>
+          </button>
+        </div>
+        <label class="detail-label" for="detailNoteInput" data-i18n="stats.detail_note"
+          >Title</label
+        >
+        <input id="detailNoteInput" class="detail-note-input" type="text" maxlength="500" />
+        <label class="detail-label" for="detailBodyInput" data-i18n="stats.detail_body"
+          >Details</label
+        >
+        <textarea
+          id="detailBodyInput"
+          class="detail-body-input"
+          rows="8"
+          maxlength="50000"
+          spellcheck="false"
+          data-i18n-placeholder="stats.detail_body_ph"
+          placeholder="Write more about this time block…"
+        ></textarea>
+        <div class="detail-attach-head">
+          <span class="detail-label" data-i18n="stats.detail_attachments">Attachments</span>
+          <button id="detailAddAttachBtn" class="ghost-btn" type="button" data-i18n="stats.detail_add_file">
+            Add file
+          </button>
+        </div>
+        <div id="detailAttachList" class="detail-attach-list"></div>
+        <div class="detail-actions">
+          <button id="detailSaveBtn" class="primary-btn" type="button" data-i18n="stats.detail_save">
+            Save
+          </button>
+        </div>
+      </aside>
     </div>
 
     <script src="i18n.js"></script>

@@ -75,9 +75,54 @@
           <h2 data-i18n="app.recent_title">Recent sessions</h2>
           <span id="sessionCount" class="muted"></span>
         </div>
+        <p class="muted detail-hint" data-i18n="app.detail_hint">
+          Click a session to edit details and attachments.
+        </p>
         <div id="sessionList" class="session-list"></div>
       </section>
     </main>
+
+    <div id="detailOverlay" class="detail-overlay hidden" aria-hidden="true">
+      <aside class="detail-panel" role="dialog" aria-modal="true">
+        <div class="detail-head">
+          <div>
+            <p class="detail-kicker" data-i18n="app.detail_kicker">Session detail</p>
+            <h2 id="detailTitle">—</h2>
+            <p id="detailMeta" class="muted"></p>
+          </div>
+          <button id="detailCloseBtn" type="button" class="ghost" data-i18n="app.detail_close">
+            Close
+          </button>
+        </div>
+        <label class="detail-label" for="detailNoteInput" data-i18n="app.detail_note">Title</label>
+        <input id="detailNoteInput" class="detail-input" type="text" maxlength="500" />
+        <label class="detail-label" for="detailBodyInput" data-i18n="app.detail_body"
+          >Details</label
+        >
+        <textarea
+          id="detailBodyInput"
+          class="detail-textarea"
+          rows="8"
+          maxlength="50000"
+          spellcheck="false"
+          data-i18n-placeholder="app.detail_body_ph"
+          placeholder="Write more about this time block…"
+        ></textarea>
+        <div class="detail-attach-head">
+          <span class="detail-label" data-i18n="app.detail_attachments">Attachments</span>
+          <label class="ghost detail-file-label">
+            <span data-i18n="app.detail_add_file">Add file</span>
+            <input id="detailFileInput" type="file" multiple hidden />
+          </label>
+        </div>
+        <div id="detailAttachList" class="detail-attach-list"></div>
+        <div class="detail-actions">
+          <button id="detailSaveBtn" type="button" class="btn" data-i18n="app.detail_save">
+            Save
+          </button>
+        </div>
+      </aside>
+    </div>
 
     <script src="/i18n.js"></script>
     <script src="/common.js"></script>

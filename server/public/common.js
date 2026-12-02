@@ -163,27 +163,143 @@ function renderSummaryCards(container, summary) {
     .join("");
 }
 
-function renderSessions(container, sessions, countEl) {
+function formatBytes(size) {
+  const n = Math.max(0, Number(size) || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round((n / 1024) * 10) / 10} KB`;
+  return `${Math.round((n / (1024 * 1024)) * 10) / 10} MB`;
+}
+
+function isImageAttachment(att) {
+  if (String(att?.mime || "").startsWith("image/")) return true;
+  return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(String(att?.name || ""));
+}
+
+function attachmentUrl(att, { publicUsername } = {}) {
+  const sha = encodeURIComponent(att.sha256);
+  const name = encodeURIComponent(att.name || "file");
+  if (publicUsername) {
+    return `/api/public/${encodeURIComponent(publicUsername)}/attachments/${sha}?name=${name}`;
+  }
+  return `/api/attachments/${sha}?name=${name}`;
+}
+
+function renderSessionAttachmentsHtml(session, { publicUsername, authed } = {}) {
+  const list = Array.isArray(session.attachments) ? session.attachments : [];
+  if (!list.length) return "";
+  return `<div class="session-attachments">${list
+    .map((att) => {
+      const url = attachmentUrl(att, { publicUsername });
+      if (isImageAttachment(att) && (publicUsername || !authed)) {
+        // Public pages can use <img src>; authed dashboard loads via JS.
+        return `<a class="session-attach-image" href="${escapeHtml(
+          url
+        )}" target="_blank" rel="noopener"><img src="${escapeHtml(
+          url
+        )}" alt="${escapeHtml(att.name || "")}" loading="lazy" /></a>`;
+      }
+      if (isImageAttachment(att) && authed) {
+        return `<button type="button" class="session-attach-image authed" data-sha="${escapeHtml(
+          att.sha256
+        )}" data-name="${escapeHtml(att.name || "")}" data-mime="${escapeHtml(
+          att.mime || ""
+        )}"><span>${escapeHtml(t("common.image"))}</span></button>`;
+      }
+      if (authed) {
+        return `<button type="button" class="session-attach-file authed" data-sha="${escapeHtml(
+          att.sha256
+        )}" data-name="${escapeHtml(att.name || "")}">${escapeHtml(
+          att.name || "file"
+        )} · ${escapeHtml(formatBytes(att.size))}</button>`;
+      }
+      return `<a class="session-attach-file" href="${escapeHtml(
+        url
+      )}" target="_blank" rel="noopener">${escapeHtml(att.name || "file")} · ${escapeHtml(
+        formatBytes(att.size)
+      )}</a>`;
+    })
+    .join("")}</div>`;
+}
+
+/**
+ * @param {object} [options]
+ * @param {string} [options.publicUsername] public page owner — enables public attachment URLs
+ * @param {boolean} [options.editable] dashboard mode — clickable rows
+ * @param {boolean} [options.authed] logged-in image buttons (fetch with token)
+ */
+function renderSessions(container, sessions, countEl, options = {}) {
   if (!container) return;
   if (countEl) countEl.textContent = t("common.sessions_count", { n: sessions.length });
   if (!sessions.length) {
     container.innerHTML = `<div class="muted">${escapeHtml(t("common.no_sessions"))}</div>`;
     return;
   }
+  const { publicUsername, editable, authed } = options;
   container.innerHTML = sessions
     .slice(0, 80)
     .map((s) => {
-      return `<article class="session">
+      const details = String(s.details || "").trim();
+      const detailsHtml = details
+        ? `<div class="session-details">${escapeHtml(details)}</div>`
+        : "";
+      const attachHtml = renderSessionAttachmentsHtml(s, {
+        publicUsername,
+        authed: Boolean(authed),
+      });
+      const openAttr = editable
+        ? ` data-session-id="${escapeHtml(s.id)}" tabindex="0" role="button"`
+        : "";
+      return `<article class="session${editable ? " session-editable" : ""}${
+        details || (s.attachments || []).length ? " has-blog" : ""
+      }"${openAttr}>
         <div class="meta">${formatClock(s.endedAt || s.startedAt)}</div>
         <div class="mins">${formatDuration(s.minutes)}</div>
         <div class="note">${escapeHtml(localizeNote(s.note))}${
           s.device
             ? `<div class="meta">${escapeHtml(localizeDevice(s.device))}</div>`
             : ""
-        }</div>
+        }${detailsHtml}${attachHtml}</div>
       </article>`;
     })
     .join("");
+}
+
+async function uploadAttachmentFile(file) {
+  const locale = getLocale();
+  const headers = {
+    "X-TickNote-Locale": locale,
+    "Accept-Language": locale === "zh" ? "zh-CN,zh;q=0.9,en;q=0.8" : "en",
+    "Content-Type": "application/octet-stream",
+    "X-File-Name": encodeURIComponent(file.name || "file"),
+    "X-File-Mime": file.type || "application/octet-stream",
+  };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch("/api/attachments", {
+    method: "POST",
+    headers,
+    body: file,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || t("api.request_failed", { status: res.status }));
+  }
+  return data.attachment;
+}
+
+async function fetchAttachmentBlob(sha256, name) {
+  const locale = getLocale();
+  const headers = {
+    "X-TickNote-Locale": locale,
+  };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const q = name ? `?name=${encodeURIComponent(name)}` : "";
+  const res = await fetch(`/api/attachments/${encodeURIComponent(sha256)}${q}`, {
+    headers,
+  });
+  if (!res.ok) throw new Error(t("api.request_failed", { status: res.status }));
+  return res.blob();
 }
 
 async function requireAuthOrRedirect() {

@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { fetchSummary, pullSessions, pushSessions } from "../api";
 import {
-  createFinishedSession,
+  createFinishedSessions,
   deviceLabel,
   findRecentForeignSessions,
   formatDuration,
@@ -159,13 +159,13 @@ export function HomeScreen({ auth, onLogout }: Props) {
 
   async function finishRound() {
     const endedAt = nowIso();
-    const session = createFinishedSession({
+    const created = createFinishedSessions({
       note,
       startedAt: roundStartedAt,
       endedAt,
       rounds: 1,
     });
-    const next = mergeSessions([session, ...sessionsRef.current], []);
+    const next = mergeSessions([...created, ...sessionsRef.current], []);
     await persist(next);
     setNote("");
     setRoundStartedAt(endedAt);
@@ -244,11 +244,19 @@ export function HomeScreen({ auth, onLogout }: Props) {
             <Text style={styles.itemMins}>{formatDuration(item.minutes)}</Text>
             <View style={{ flex: 1 }}>
               <Text style={styles.itemNote}>{item.note}</Text>
+              {item.details?.trim() ? (
+                <Text style={styles.itemDetails} numberOfLines={3}>
+                  {item.details.trim()}
+                </Text>
+              ) : null}
               <Text style={styles.itemMeta}>
                 {(item.endedAt || item.startedAt || "")
                   .replace("T", " ")
                   .slice(0, 19)}
                 {item.device ? ` · ${item.device}` : ""}
+                {item.attachments?.length
+                  ? ` · ${item.attachments.length} 附件`
+                  : ""}
               </Text>
             </View>
           </View>
@@ -371,5 +379,11 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   itemNote: { color: colors.text, fontWeight: "600", fontSize: 15 },
+  itemDetails: {
+    color: colors.muted,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 4,
+  },
   itemMeta: { color: colors.muted, fontSize: 12, marginTop: 3 },
 });

@@ -1,6 +1,17 @@
+export type SessionAttachment = {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  sha256: string;
+  createdAt: string;
+};
+
 export type Session = {
   id: string;
   note: string;
+  details?: string;
+  attachments?: SessionAttachment[];
   rounds: number;
   minutes: number;
   device: string;
