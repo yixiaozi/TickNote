@@ -45,7 +45,9 @@
       "main.loop_prefix": "R",
       "main.loop_suffix": "",
       "main.note_placeholder": "What are you doing… (e.g. 6m eat|sleep)",
-      "main.note_title": "Enter ends this round; Ctrl+Enter for newline",
+      "main.note_title":
+        "Enter ends this round; paste image/file anywhere on the widget",
+      "main.details_placeholder": "Detailed note…",
       "main.tray_label": "{time} · R{loops}",
 
       "stats.title": "TickNote Stats",
@@ -88,6 +90,8 @@
       "stats.detail_body_ph": "Write more about this time block…",
       "stats.detail_attachments": "Attachments",
       "stats.detail_add_file": "Add file",
+      "stats.detail_paste_hint":
+        "Paste or drop images/files here — changes save instantly.",
       "stats.detail_save": "Save",
       "stats.detail_open": "Open details",
       "stats.detail_has_blog": "Has details or attachments",
@@ -280,7 +284,8 @@
       "main.loop_prefix": "第",
       "main.loop_suffix": "轮",
       "main.note_placeholder": "正在做什么…（如 6m 吃饭|睡觉）",
-      "main.note_title": "回车结束本轮；Ctrl+Enter 换行",
+      "main.note_title": "回车结束本轮；可在小窗任意处粘贴图片/文件",
+      "main.details_placeholder": "详细备注…",
       "main.tray_label": "{time} · 第{loops}轮",
 
       "stats.title": "TickNote 统计",
@@ -323,6 +328,7 @@
       "stats.detail_body_ph": "把这段时间写成一篇短记录…",
       "stats.detail_attachments": "附件",
       "stats.detail_add_file": "添加文件",
+      "stats.detail_paste_hint": "可直接粘贴或拖入图片/文件，修改会自动保存。",
       "stats.detail_save": "保存",
       "stats.detail_open": "打开详情",
       "stats.detail_has_blog": "含详细备注或附件",

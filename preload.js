@@ -40,6 +40,15 @@ contextBridge.exposeInMainWorld("countdownApi", {
   clearDraft() {
     return ipcRenderer.invoke("sessions:clear-draft");
   },
+  saveAttachmentBuffer(payload) {
+    return ipcRenderer.invoke("attachments:from-buffer", payload);
+  },
+  readAttachmentPreview(sha256) {
+    return ipcRenderer.invoke("attachments:read-preview", sha256);
+  },
+  openAttachment(sha256, name) {
+    return ipcRenderer.invoke("attachments:open", sha256, name);
+  },
   openStats() {
     ipcRenderer.send("stats:open");
   },

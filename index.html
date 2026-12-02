@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self'; script-src 'self'; media-src 'self' blob:"
+      content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TickNote</title>
@@ -79,11 +79,23 @@
           placeholder="What are you doing… (e.g. 6m eat|sleep)"
           spellcheck="false"
           oncontextmenu="return false"
-          title="Enter ends this round; Ctrl+Enter for newline"
+          title="Enter ends this round; paste image/file anywhere"
           data-i18n-placeholder="main.note_placeholder"
           data-i18n-title="main.note_title"
         ></textarea>
       </div>
+      <div id="detailsWrap" class="details-wrap hidden">
+        <textarea
+          id="detailsInput"
+          class="details-input"
+          rows="2"
+          maxlength="50000"
+          placeholder="Detailed note…"
+          spellcheck="false"
+          data-i18n-placeholder="main.details_placeholder"
+        ></textarea>
+      </div>
+      <div id="attachRow" class="attach-row hidden"></div>
       <div id="flash" class="flash" aria-hidden="true"></div>
     </div>
     <script src="i18n.js"></script>

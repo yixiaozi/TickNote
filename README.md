@@ -26,8 +26,21 @@ npm start
 ## 打包
 
 ```bash
-# Windows / macOS 本地打包（不发布）
+# Windows / macOS 本地打包（不发布）→ 默认输出到 dist-out/
 npm run dist
+```
+
+Windows 也可用 PowerShell（可改输出目录）：
+
+```powershell
+# 默认 → 仓库\dist-out\
+.\scripts\Build-TickNote.ps1
+
+# 指定生成位置
+.\scripts\Build-TickNote.ps1 -OutputDir D:\Builds\TickNote
+
+# 生成后复制到常用目录（版本名 + TickNote.exe）
+.\scripts\Build-TickNote.ps1 -OutputDir E:\Develop\Clock\dist-out -DeployDir E:\TickNote
 ```
 
 ## 自动发布

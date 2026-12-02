@@ -15,8 +15,8 @@ const detailNoteInput = document.getElementById("detailNoteInput");
 const detailBodyInput = document.getElementById("detailBodyInput");
 const detailAttachList = document.getElementById("detailAttachList");
 const detailCloseBtn = document.getElementById("detailCloseBtn");
-const detailSaveBtn = document.getElementById("detailSaveBtn");
 const detailFileInput = document.getElementById("detailFileInput");
+const detailPanel = document.querySelector(".detail-panel");
 
 wireLogout(logoutBtn);
 
@@ -26,6 +26,8 @@ let lastSessions = null;
 /** @type {string | null} */
 let detailSessionId = null;
 let detailAttachments = [];
+let detailPersistTimer = null;
+let detailPersisting = false;
 
 function paintDashboard() {
   renderSummaryCards(summaryCards, lastSummary);
@@ -175,26 +177,62 @@ async function openDetail(sessionId) {
   await renderDetailAttachments();
 }
 
-async function saveDetail() {
-  if (!detailSessionId) return;
+async function persistDetail() {
+  if (!detailSessionId || detailPersisting) return;
   const current = (lastSessions || []).find((s) => s.id === detailSessionId);
   if (!current) return;
-  const next = {
-    ...current,
-    note: (detailNoteInput?.value || "").trim() || t("common.unnamed"),
-    details: detailBodyInput?.value || "",
-    attachments: detailAttachments,
-    updatedAt: new Date().toISOString(),
-  };
-  await api("/api/sync/push", {
-    method: "POST",
-    body: JSON.stringify({ sessions: [next] }),
-  });
-  lastSessions = (lastSessions || []).map((s) =>
-    s.id === next.id ? next : s
-  );
-  paintDashboard();
-  closeDetail();
+  detailPersisting = true;
+  try {
+    const next = {
+      ...current,
+      note: (detailNoteInput?.value || "").trim() || t("common.unnamed"),
+      details: detailBodyInput?.value || "",
+      attachments: detailAttachments,
+      updatedAt: new Date().toISOString(),
+    };
+    if (detailTitle) detailTitle.textContent = localizeNote(next.note);
+    await api("/api/sync/push", {
+      method: "POST",
+      body: JSON.stringify({ sessions: [next] }),
+    });
+    lastSessions = (lastSessions || []).map((s) =>
+      s.id === next.id ? next : s
+    );
+    paintDashboard();
+  } finally {
+    detailPersisting = false;
+  }
+}
+
+function schedulePersistDetail(delayMs = 400) {
+  if (!detailSessionId) return;
+  if (detailPersistTimer) clearTimeout(detailPersistTimer);
+  detailPersistTimer = setTimeout(() => {
+    detailPersistTimer = null;
+    persistDetail().catch((err) => console.warn(err));
+  }, delayMs);
+}
+
+async function importWebFiles(fileList) {
+  const files = [...(fileList || [])];
+  let changed = false;
+  for (const file of files) {
+    try {
+      if (file.size > 10 * 1024 * 1024) {
+        throw new Error(t("api.attachment_too_large"));
+      }
+      const meta = await uploadAttachmentFile(file);
+      if (!meta?.sha256) continue;
+      if (detailAttachments.some((a) => a.sha256 === meta.sha256)) continue;
+      detailAttachments.push(meta);
+      changed = true;
+    } catch (err) {
+      alert(err.message || String(err));
+    }
+  }
+  if (!changed) return;
+  await renderDetailAttachments();
+  await persistDetail();
 }
 
 refreshBtn.addEventListener("click", () => {
@@ -224,32 +262,26 @@ sessionList?.addEventListener("click", (event) => {
   openDetail(row.dataset.sessionId).catch(() => {});
 });
 
-detailCloseBtn?.addEventListener("click", () => closeDetail());
+function flushAndCloseDetail() {
+  if (detailPersistTimer) {
+    clearTimeout(detailPersistTimer);
+    detailPersistTimer = null;
+  }
+  persistDetail()
+    .catch((err) => alert(err.message || String(err)))
+    .finally(() => closeDetail());
+}
+
+detailCloseBtn?.addEventListener("click", () => flushAndCloseDetail());
 detailOverlay?.addEventListener("click", (event) => {
-  if (event.target === detailOverlay) closeDetail();
+  if (event.target === detailOverlay) flushAndCloseDetail();
 });
-detailSaveBtn?.addEventListener("click", () => {
-  saveDetail().catch((err) => {
-    alert(err.message || String(err));
-  });
-});
+detailNoteInput?.addEventListener("input", () => schedulePersistDetail());
+detailBodyInput?.addEventListener("input", () => schedulePersistDetail());
 detailFileInput?.addEventListener("change", async () => {
   const files = [...(detailFileInput.files || [])];
   detailFileInput.value = "";
-  for (const file of files) {
-    try {
-      if (file.size > 10 * 1024 * 1024) {
-        throw new Error(t("api.attachment_too_large"));
-      }
-      const meta = await uploadAttachmentFile(file);
-      if (!meta?.sha256) continue;
-      if (detailAttachments.some((a) => a.sha256 === meta.sha256)) continue;
-      detailAttachments.push(meta);
-    } catch (err) {
-      alert(err.message || String(err));
-    }
-  }
-  await renderDetailAttachments();
+  await importWebFiles(files);
 });
 detailAttachList?.addEventListener("click", async (event) => {
   const target = event.target;
@@ -272,11 +304,51 @@ detailAttachList?.addEventListener("click", async (event) => {
       (a) => a.sha256 !== removeBtn.dataset.removeSha
     );
     await renderDetailAttachments();
+    await persistDetail();
+  }
+});
+
+async function handleWebClipboard(event) {
+  if (!detailSessionId) return;
+  const clipboard = event.clipboardData;
+  if (!clipboard) return;
+  const files = [];
+  if (clipboard.files?.length) files.push(...clipboard.files);
+  else if (clipboard.items?.length) {
+    for (const item of clipboard.items) {
+      if (item.kind === "file") {
+        const file = item.getAsFile();
+        if (file) files.push(file);
+      }
+    }
+  }
+  if (!files.length) return;
+  event.preventDefault();
+  await importWebFiles(files);
+}
+
+detailPanel?.addEventListener("paste", (event) => {
+  handleWebClipboard(event).catch(() => {});
+});
+["dragenter", "dragover"].forEach((type) => {
+  detailPanel?.addEventListener(type, (event) => {
+    event.preventDefault();
+    detailPanel.classList.add("drag-over");
+  });
+});
+detailPanel?.addEventListener("dragleave", (event) => {
+  if (event.target === detailPanel) detailPanel.classList.remove("drag-over");
+});
+detailPanel?.addEventListener("drop", (event) => {
+  event.preventDefault();
+  detailPanel.classList.remove("drag-over");
+  if (event.dataTransfer?.files?.length) {
+    importWebFiles(event.dataTransfer.files).catch(() => {});
   }
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && detailSessionId) closeDetail();
+  if (event.key === "Escape" && detailSessionId) flushAndCloseDetail();
 });
 
 window.addEventListener("ticknote:localechange", rerenderCached);

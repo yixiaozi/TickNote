@@ -9,6 +9,9 @@ const widgetEl = document.getElementById("widget");
 const loopCountEl = document.getElementById("loopCount");
 const resetBtn = document.getElementById("resetBtn");
 const noteInput = document.getElementById("noteInput");
+const detailsInput = document.getElementById("detailsInput");
+const detailsWrap = document.getElementById("detailsWrap");
+const attachRow = document.getElementById("attachRow");
 const statsBtn = document.getElementById("statsBtn");
 const tickBtn = document.getElementById("tickBtn");
 
@@ -26,6 +29,8 @@ let zeroHoldUntil = 0;
 let tickSoundEnabled = true;
 let resetting = false;
 let lastDraftSaveAt = 0;
+/** @type {Array<{id:string,name:string,mime:string,size:number,sha256:string,createdAt:string}>} */
+let draftAttachments = [];
 
 function applyLocale(locale) {
   setLocale(locale || "en");
@@ -131,11 +136,187 @@ function buildDraftPayload() {
   );
   return {
     note: noteInput.value.trim() || t("common.unnamed"),
+    details: (detailsInput?.value || "").trim(),
+    attachments: draftAttachments,
     rounds: completedLoops,
     minutes,
     startedAt: sessionStartedAt.toISOString(),
     endedAt: endedAt.toISOString(),
   };
+}
+
+function isImageAttachment(att) {
+  if (String(att?.mime || "").startsWith("image/")) return true;
+  return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(String(att?.name || ""));
+}
+
+function syncDetailsVisibility() {
+  if (!detailsWrap) return;
+  const noteHasContent = Boolean((noteInput?.value || "").trim());
+  const detailsHasContent = Boolean((detailsInput?.value || "").trim());
+  // Show details once the short title has content (or details already written).
+  const show = noteHasContent || detailsHasContent;
+  detailsWrap.classList.toggle("hidden", !show);
+}
+
+function dedupeAttachmentsBySha(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).filter((att) => {
+    const sha = String(att?.sha256 || "").toLowerCase();
+    if (!sha || seen.has(sha)) return false;
+    seen.add(sha);
+    return true;
+  });
+}
+
+async function renderAttachRow() {
+  if (!attachRow) return;
+  draftAttachments = dedupeAttachmentsBySha(draftAttachments);
+  if (!draftAttachments.length) {
+    attachRow.classList.add("hidden");
+    attachRow.innerHTML = "";
+    syncWidgetHeight();
+    return;
+  }
+  attachRow.classList.remove("hidden");
+  const parts = [];
+  for (const att of draftAttachments) {
+    const label = (att.name || "file").slice(0, 8);
+    if (isImageAttachment(att) && window.countdownApi?.readAttachmentPreview) {
+      parts.push(
+        `<button type="button" class="attach-chip image" data-open-sha="${att.sha256}" data-name="${att.name || ""}" title="${att.name || ""}">
+          <span data-thumb-sha="${att.sha256}">${label.slice(0, 1)}</span>
+          <span class="attach-remove" data-remove-sha="${att.sha256}" title="×">×</span>
+        </button>`
+      );
+    } else {
+      parts.push(
+        `<button type="button" class="attach-chip file" data-open-sha="${att.sha256}" data-name="${att.name || ""}" title="${att.name || ""}">
+          <span>${label}</span>
+          <span class="attach-remove" data-remove-sha="${att.sha256}" title="×">×</span>
+        </button>`
+      );
+    }
+  }
+  attachRow.innerHTML = parts.join("");
+  for (const node of attachRow.querySelectorAll("[data-thumb-sha]")) {
+    const sha = node.getAttribute("data-thumb-sha");
+    if (!sha) continue;
+    try {
+      const dataUrl = await window.countdownApi.readAttachmentPreview(sha);
+      if (!dataUrl) continue;
+      const mime = "image/png";
+      const src = dataUrl.replace(
+        /^data:application\/octet-stream/,
+        `data:${mime}`
+      );
+      node.outerHTML = `<img src="${src}" alt="" />`;
+    } catch {
+      // keep placeholder
+    }
+  }
+  syncWidgetHeight();
+}
+
+function autoGrowTextarea(el, { minHeight, maxHeight }) {
+  if (!el) return;
+  el.style.height = "0px";
+  const styles = window.getComputedStyle(el);
+  const borderY =
+    (parseFloat(styles.borderTopWidth) || 0) +
+    (parseFloat(styles.borderBottomWidth) || 0);
+  const next = Math.min(
+    maxHeight,
+    Math.max(minHeight, el.scrollHeight + borderY)
+  );
+  el.style.height = `${next}px`;
+}
+
+function syncWidgetHeight() {
+  autoGrowTextarea(noteInput, { minHeight: 26, maxHeight: 88 });
+  if (detailsInput && !detailsWrap?.classList.contains("hidden")) {
+    autoGrowTextarea(detailsInput, { minHeight: 44, maxHeight: 110 });
+  }
+  const totalHeight = Math.ceil(
+    Math.max(document.body.offsetHeight, widgetEl.offsetHeight + 16)
+  );
+  window.countdownApi?.resizeHeight?.(totalHeight);
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      resolve(result.includes(",") ? result.split(",")[1] : result);
+    };
+    reader.onerror = () => reject(reader.error || new Error("read failed"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function importFilesToDraft(fileList) {
+  const files = [...(fileList || [])].filter(Boolean);
+  if (!files.length || !window.countdownApi?.saveAttachmentBuffer) return;
+  let changed = false;
+  const seen = new Set(draftAttachments.map((a) => a.sha256));
+  for (const file of files) {
+    try {
+      if (file.size > 10 * 1024 * 1024) continue;
+      const base64 = await fileToBase64(file);
+      const meta = await window.countdownApi.saveAttachmentBuffer({
+        name: file.name || "paste.bin",
+        mime: file.type || "application/octet-stream",
+        base64,
+      });
+      if (!meta?.sha256 || seen.has(meta.sha256)) continue;
+      seen.add(meta.sha256);
+      draftAttachments.push(meta);
+      changed = true;
+    } catch {
+      // skip
+    }
+  }
+  if (!changed) return;
+  await renderAttachRow();
+  persistDraft(true);
+}
+
+let pasteImportBusy = false;
+
+async function handleWidgetClipboard(event) {
+  if (pasteImportBusy) return;
+  const clipboard = event.clipboardData;
+  if (!clipboard) return;
+  const files = [];
+  const seen = new Set();
+  const pushFile = (file) => {
+    if (!file) return;
+    const key = `${file.name}|${file.size}|${file.type}|${file.lastModified || 0}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    files.push(file);
+  };
+  if (clipboard.files?.length) {
+    for (const file of clipboard.files) pushFile(file);
+  }
+  if (clipboard.items?.length) {
+    for (const item of clipboard.items) {
+      if (item.kind === "file") pushFile(item.getAsFile());
+    }
+  }
+  if (!files.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (typeof event.stopImmediatePropagation === "function") {
+    event.stopImmediatePropagation();
+  }
+  pasteImportBusy = true;
+  try {
+    await importFilesToDraft(files);
+  } finally {
+    pasteImportBusy = false;
+  }
 }
 
 function persistDraft(force = false) {
@@ -180,7 +361,11 @@ async function beginFreshCountdown({ saveFirst = true, beepCue = true } = {}) {
     zeroHoldUntil = 0;
     lastDraftSaveAt = 0;
     noteInput.value = "";
-    syncNoteInputHeight();
+    if (detailsInput) detailsInput.value = "";
+    draftAttachments = [];
+    syncDetailsVisibility();
+    await renderAttachRow();
+    syncWidgetHeight();
     renderLoopCount(0);
     updateTray("1:00", 0);
     timeEl.textContent = "1:00";
@@ -273,32 +458,6 @@ statsBtn.addEventListener("click", (event) => {
   window.countdownApi?.openStats?.();
 });
 
-const NOTE_INPUT_MIN_HEIGHT = 26;
-const NOTE_INPUT_MAX_HEIGHT = 146;
-
-function syncNoteInputHeight() {
-  // Collapse first so scrollHeight reflects content, not the previous frame.
-  noteInput.style.height = "0px";
-  const styles = window.getComputedStyle(noteInput);
-  const borderY =
-    (parseFloat(styles.borderTopWidth) || 0) +
-    (parseFloat(styles.borderBottomWidth) || 0);
-  // border-box: scrollHeight excludes borders, so add them back or the last
-  // line sits flush against (or under) the bottom edge.
-  const next = Math.min(
-    NOTE_INPUT_MAX_HEIGHT,
-    Math.max(NOTE_INPUT_MIN_HEIGHT, noteInput.scrollHeight + borderY)
-  );
-  noteInput.style.height = `${next}px`;
-
-  // Widget is height:auto now — measure the full document, not a 100%-stretched
-  // card that never grew with the textarea.
-  const totalHeight = Math.ceil(
-    Math.max(document.body.offsetHeight, widgetEl.offsetHeight + 16)
-  );
-  window.countdownApi?.resizeHeight?.(totalHeight);
-}
-
 function renderTickButton() {
   if (!tickBtn) return;
   tickBtn.classList.toggle("on", tickSoundEnabled);
@@ -309,14 +468,13 @@ function renderTickButton() {
 noteInput.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
   if (event.ctrlKey || event.metaKey || event.shiftKey) {
+    // Title stays one line; jump to detailed note when it is visible.
     event.preventDefault();
-    const start = noteInput.selectionStart ?? noteInput.value.length;
-    const end = noteInput.selectionEnd ?? start;
-    const value = noteInput.value;
-    noteInput.value = `${value.slice(0, start)}\n${value.slice(end)}`;
-    noteInput.selectionStart = noteInput.selectionEnd = start + 1;
-    syncNoteInputHeight();
-    persistDraft(true);
+    if ((noteInput.value || "").trim()) {
+      syncDetailsVisibility();
+      syncWidgetHeight();
+      detailsInput?.focus();
+    }
     return;
   }
   event.preventDefault();
@@ -337,12 +495,79 @@ tickBtn?.addEventListener("click", async (event) => {
 });
 
 noteInput.addEventListener("input", () => {
-  syncNoteInputHeight();
+  syncDetailsVisibility();
+  syncWidgetHeight();
   persistDraft(true);
 });
 
 noteInput.addEventListener("change", () => {
   persistDraft(true);
+});
+
+detailsInput?.addEventListener("input", () => {
+  syncDetailsVisibility();
+  syncWidgetHeight();
+  persistDraft(true);
+});
+
+detailsInput?.addEventListener("blur", () => {
+  syncDetailsVisibility();
+  syncWidgetHeight();
+});
+
+attachRow?.addEventListener("click", async (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const remove = target.closest("[data-remove-sha]");
+  if (remove instanceof HTMLElement && remove.dataset.removeSha) {
+    event.preventDefault();
+    event.stopPropagation();
+    draftAttachments = draftAttachments.filter(
+      (a) => a.sha256 !== remove.dataset.removeSha
+    );
+    await renderAttachRow();
+    persistDraft(true);
+    return;
+  }
+  const open = target.closest("[data-open-sha]");
+  if (open instanceof HTMLElement && open.dataset.openSha) {
+    event.preventDefault();
+    await window.countdownApi?.openAttachment?.(
+      open.dataset.openSha,
+      open.dataset.name || ""
+    );
+  }
+});
+
+// Capture once on the widget — child inputs bubble and used to import twice.
+widgetEl?.addEventListener(
+  "paste",
+  (event) => {
+    handleWidgetClipboard(event).catch(() => {});
+  },
+  true
+);
+
+["dragenter", "dragover"].forEach((type) => {
+  widgetEl?.addEventListener(type, (event) => {
+    event.preventDefault();
+    widgetEl.classList.add("drag-over");
+  });
+});
+widgetEl?.addEventListener("dragleave", (event) => {
+  if (event.target === widgetEl) widgetEl.classList.remove("drag-over");
+});
+widgetEl?.addEventListener("drop", (event) => {
+  event.preventDefault();
+  widgetEl.classList.remove("drag-over");
+  if (pasteImportBusy) return;
+  if (!event.dataTransfer?.files?.length) return;
+  pasteImportBusy = true;
+  importFilesToDraft(event.dataTransfer.files)
+    .catch(() => {})
+    .finally(() => {
+      pasteImportBusy = false;
+    });
 });
 
 if (window.countdownApi?.onReset) {
@@ -434,8 +659,9 @@ if (noteInput) {
 }
 
 renderLoopCount(0);
-syncNoteInputHeight();
+syncDetailsVisibility();
+syncWidgetHeight();
 requestAnimationFrame(() => {
-  syncNoteInputHeight();
+  syncWidgetHeight();
   requestAnimationFrame(update);
 });

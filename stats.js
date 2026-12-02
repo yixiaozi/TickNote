@@ -36,7 +36,7 @@ const detailBodyInput = document.getElementById("detailBodyInput");
 const detailAttachList = document.getElementById("detailAttachList");
 const detailCloseBtn = document.getElementById("detailCloseBtn");
 const detailAddAttachBtn = document.getElementById("detailAddAttachBtn");
-const detailSaveBtn = document.getElementById("detailSaveBtn");
+const detailPanel = document.getElementById("detailPanel");
 
 let sessionsCache = [];
 let selectedDate = toDateKey(new Date());
@@ -50,6 +50,8 @@ let searchQuery = "";
 let detailSessionId = null;
 /** @type {Array<{id:string,name:string,mime:string,size:number,sha256:string,createdAt:string}>} */
 let detailAttachments = [];
+let detailPersistTimer = null;
+let detailPersisting = false;
 let prefs = {
   alwaysOnTop: false,
   locked: false,
@@ -527,17 +529,51 @@ function renderRecordItems(items, highlightTerms = []) {
       const gapSave = t("stats.gap_save");
       const gapDismiss = t("stats.gap_dismiss");
       const hasBlog = sessionHasBlog(session);
-      const blogMark = hasBlog
-        ? `<div class="record-blog-mark" title="${escapeHtml(t("stats.detail_has_blog"))}">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v2H4V4zm0 4h10v2H4V8zm0 4h16v2H4v-2zm0 4h10v2H4v-2z"/></svg>
-            <span>${
-              Array.isArray(session.attachments) && session.attachments.length
-                ? t("stats.detail_mark_files", { n: session.attachments.length })
-                : t("stats.detail_mark")
-            }</span>
-          </div>`
-        : "";
-      const detailOpen = t("stats.detail_open");
+      const detailsText = String(session.details || "").trim();
+      const detailsHtml =
+        !isGap && detailsText
+          ? `<div class="record-details" data-open-detail="${escapeHtml(
+              session.id
+            )}" title="${escapeHtml(t("stats.detail_open"))}">${
+              highlightTerms.length
+                ? highlightSearchHtml(detailsText, highlightTerms)
+                : escapeHtml(detailsText)
+            }</div>`
+          : "";
+      const attachments = (() => {
+        const list = Array.isArray(session.attachments)
+          ? session.attachments
+          : [];
+        const seen = new Set();
+        return list.filter((att) => {
+          const sha = String(att?.sha256 || "").toLowerCase();
+          if (!sha || seen.has(sha)) return false;
+          seen.add(sha);
+          return true;
+        });
+      })();
+      const thumbsHtml =
+        !isGap && attachments.length
+          ? `<div class="record-thumbs">${attachments
+              .map((att) => {
+                const label = escapeHtml(att.name || "file");
+                if (isImageAttachment(att)) {
+                  return `<button type="button" class="record-thumb image" data-open-attach="${escapeHtml(
+                    att.sha256
+                  )}" data-attach-name="${label}" title="${label}" aria-label="${label}">
+                      <span class="record-thumb-ph" data-thumb-sha="${escapeHtml(
+                        att.sha256
+                      )}">${label.slice(0, 1)}</span>
+                    </button>`;
+                }
+                return `<button type="button" class="record-thumb file" data-open-attach="${escapeHtml(
+                  att.sha256
+                )}" data-attach-name="${label}" title="${label}" aria-label="${label}">
+                    <span>${label.slice(0, 8)}</span>
+                  </button>`;
+              })
+              .join("")}</div>`
+          : "";
       const actions = isGap
         ? `<div class="record-actions">
             <button class="gap-icon-btn save" type="button" data-fill-gap="${escapeHtml(session.id)}" title="${escapeHtml(gapSave)}" aria-label="${escapeHtml(gapSave)}">
@@ -547,38 +583,71 @@ function renderRecordItems(items, highlightTerms = []) {
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l1 2h4v2H4V6h4l1-2zm1 6h2v8h-2v-8zm4 0h2v8h-2v-8zM7 10h2v8H7v-8zm-1 12h12l1-12H5l1 12z"/></svg>
             </button>
           </div>`
-        : `<div class="record-actions">
-            <button class="detail-btn" type="button" data-open-detail="${escapeHtml(session.id)}" title="${escapeHtml(detailOpen)}" aria-label="${escapeHtml(detailOpen)}">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm2 4v2h10V8H7zm0 4v2h7v-2H7z"/></svg>
-            </button>
-          </div>`;
+        : "";
       return `
         <article class="record${isGap ? " gap" : ""}${hasBlog ? " has-blog" : ""}" data-id="${escapeHtml(session.id)}" data-gap="${isGap ? "1" : "0"}">
           <div class="record-time">
             ${datePart}
             <div class="record-range">${start}→${end}</div>
             ${devicePart}
-            ${blogMark}
           </div>
           <div class="record-stats">${formatDuration(minutes)}</div>
           <div class="record-main">
-            <div
-              class="record-note"
-              contenteditable="true"
-              spellcheck="false"
-              data-id="${escapeHtml(session.id)}"
-              data-gap="${isGap ? "1" : "0"}"
-              data-started="${escapeHtml(session.startedAt || "")}"
-              data-ended="${escapeHtml(session.endedAt || "")}"
-              data-minutes="${minutes}"
-              data-placeholder="${isGap ? "1" : "0"}"
-              title="${escapeHtml(t("stats.note_edit_title"))}"
-            >${noteHtml}</div>
+            <div class="record-copy">
+              <div
+                class="record-note"
+                contenteditable="true"
+                spellcheck="false"
+                data-id="${escapeHtml(session.id)}"
+                data-gap="${isGap ? "1" : "0"}"
+                data-started="${escapeHtml(session.startedAt || "")}"
+                data-ended="${escapeHtml(session.endedAt || "")}"
+                data-minutes="${minutes}"
+                data-placeholder="${isGap ? "1" : "0"}"
+                title="${escapeHtml(t("stats.note_edit_title"))}"
+              >${noteHtml}</div>
+              ${detailsHtml}
+              ${thumbsHtml}
+            </div>
             ${actions}
           </div>
         </article>`;
     })
     .join("");
+  hydrateRecordThumbs();
+}
+
+async function hydrateRecordThumbs() {
+  if (!recordListEl || !window.statsApi?.readAttachmentPreview) return;
+  const nodes = recordListEl.querySelectorAll("[data-thumb-sha]");
+  for (const node of nodes) {
+    if (!(node instanceof HTMLElement)) continue;
+    const sha = node.dataset.thumbSha;
+    if (!sha) continue;
+    try {
+      const dataUrl = await window.statsApi.readAttachmentPreview(sha);
+      if (!dataUrl) continue;
+      const attName =
+        node.closest("[data-attach-name]")?.getAttribute("data-attach-name") ||
+        "";
+      const mime = /\.png$/i.test(attName)
+        ? "image/png"
+        : /\.jpe?g$/i.test(attName)
+          ? "image/jpeg"
+          : /\.gif$/i.test(attName)
+            ? "image/gif"
+            : /\.webp$/i.test(attName)
+              ? "image/webp"
+              : "image/png";
+      const src = dataUrl.replace(
+        /^data:application\/octet-stream/,
+        `data:${mime}`
+      );
+      node.outerHTML = `<img src="${src}" alt="" />`;
+    } catch {
+      // keep placeholder
+    }
+  }
 }
 
 function searchSessions(query) {
@@ -830,9 +899,18 @@ async function openDetailPanel(sessionId) {
   if (!session || session.isGap) return;
 
   detailSessionId = sessionId;
-  detailAttachments = Array.isArray(session.attachments)
-    ? [...session.attachments]
-    : [];
+  {
+    const list = Array.isArray(session.attachments)
+      ? session.attachments
+      : [];
+    const seen = new Set();
+    detailAttachments = list.filter((att) => {
+      const sha = String(att?.sha256 || "").toLowerCase();
+      if (!sha || seen.has(sha)) return false;
+      seen.add(sha);
+      return true;
+    });
+  }
   const start = session.startedAt
     ? formatClock(new Date(session.startedAt))
     : t("common.dash");
@@ -851,18 +929,91 @@ async function openDetailPanel(sessionId) {
   detailBodyInput?.focus();
 }
 
-async function saveDetailPanel() {
+function refreshRecordsKeepScroll() {
+  const listTop = recordListEl?.scrollTop || 0;
+  dayTimelineCache = null;
+  renderRecords();
+  if (recordListEl) recordListEl.scrollTop = listTop;
+}
+
+async function persistDetailPanel() {
+  if (!detailSessionId || detailPersisting) return;
+  detailPersisting = true;
+  try {
+    const note = (detailNoteInput?.value || "").trim() || t("common.unnamed");
+    const details = detailBodyInput?.value || "";
+    if (detailTitle) detailTitle.textContent = note;
+    const sessions = await window.statsApi.update({
+      id: detailSessionId,
+      note,
+      details,
+      attachments: detailAttachments,
+    });
+    if (Array.isArray(sessions)) {
+      sessionsCache = sessions;
+      refreshRecordsKeepScroll();
+    }
+  } finally {
+    detailPersisting = false;
+  }
+}
+
+function schedulePersistDetail(delayMs = 350) {
   if (!detailSessionId) return;
-  const note = (detailNoteInput?.value || "").trim() || t("common.unnamed");
-  const details = detailBodyInput?.value || "";
-  const sessions = await window.statsApi.update({
-    id: detailSessionId,
-    note,
-    details,
-    attachments: detailAttachments,
+  if (detailPersistTimer) clearTimeout(detailPersistTimer);
+  detailPersistTimer = setTimeout(() => {
+    detailPersistTimer = null;
+    persistDetailPanel().catch(() => {});
+  }, delayMs);
+}
+
+async function addAttachmentMetas(metas) {
+  if (!Array.isArray(metas) || !metas.length) return;
+  const seen = new Set(detailAttachments.map((a) => a.sha256));
+  let added = 0;
+  for (const att of metas) {
+    if (!att?.sha256 || seen.has(att.sha256)) continue;
+    seen.add(att.sha256);
+    detailAttachments.push(att);
+    added += 1;
+  }
+  if (!added) return;
+  await renderDetailAttachments();
+  await persistDetailPanel();
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const base64 = result.includes(",") ? result.split(",")[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = () => reject(reader.error || new Error("read failed"));
+    reader.readAsDataURL(file);
   });
-  if (Array.isArray(sessions)) setSessions(sessions);
-  closeDetailPanel();
+}
+
+async function importFilesAsAttachments(fileList) {
+  const files = [...(fileList || [])].filter(Boolean);
+  if (!files.length || !window.statsApi?.saveAttachmentBuffer) return;
+  const metas = [];
+  for (const file of files) {
+    try {
+      if (file.size > 10 * 1024 * 1024) continue;
+      const base64 = await fileToBase64(file);
+      const meta = await window.statsApi.saveAttachmentBuffer({
+        name: file.name || `paste-${Date.now()}.bin`,
+        mime: file.type || "application/octet-stream",
+        base64,
+      });
+      if (meta) metas.push(meta);
+    } catch {
+      // skip failed file
+    }
+  }
+  await addAttachmentMetas(metas);
 }
 
 async function fillGapFromNote(noteEl, { force = false } = {}) {
@@ -916,6 +1067,16 @@ recordListEl.addEventListener("click", async (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
 
+  const openAttach = target.closest("[data-open-attach]");
+  if (openAttach instanceof HTMLElement && openAttach.dataset.openAttach) {
+    event.preventDefault();
+    event.stopPropagation();
+    const sha = openAttach.dataset.openAttach;
+    const name = openAttach.getAttribute("data-attach-name") || "";
+    await window.statsApi?.openAttachment?.(sha, name);
+    return;
+  }
+
   const detailBtn = target.closest("[data-open-detail]");
   if (detailBtn instanceof HTMLElement && detailBtn.dataset.openDetail) {
     event.preventDefault();
@@ -948,24 +1109,31 @@ recordListEl.addEventListener("click", async (event) => {
   }
 });
 
-detailCloseBtn?.addEventListener("click", () => closeDetailPanel());
+detailCloseBtn?.addEventListener("click", () => {
+  if (detailPersistTimer) {
+    clearTimeout(detailPersistTimer);
+    detailPersistTimer = null;
+  }
+  persistDetailPanel()
+    .catch(() => {})
+    .finally(() => closeDetailPanel());
+});
 detailOverlay?.addEventListener("click", (event) => {
-  if (event.target === detailOverlay) closeDetailPanel();
+  if (event.target !== detailOverlay) return;
+  if (detailPersistTimer) {
+    clearTimeout(detailPersistTimer);
+    detailPersistTimer = null;
+  }
+  persistDetailPanel()
+    .catch(() => {})
+    .finally(() => closeDetailPanel());
 });
-detailSaveBtn?.addEventListener("click", () => {
-  saveDetailPanel().catch(() => {});
-});
+detailNoteInput?.addEventListener("input", () => schedulePersistDetail());
+detailBodyInput?.addEventListener("input", () => schedulePersistDetail());
 detailAddAttachBtn?.addEventListener("click", async () => {
   if (!window.statsApi?.pickAttachments) return;
   const added = await window.statsApi.pickAttachments();
-  if (!Array.isArray(added) || !added.length) return;
-  const seen = new Set(detailAttachments.map((a) => a.sha256));
-  for (const att of added) {
-    if (!att?.sha256 || seen.has(att.sha256)) continue;
-    seen.add(att.sha256);
-    detailAttachments.push(att);
-  }
-  await renderDetailAttachments();
+  await addAttachmentMetas(added);
 });
 detailAttachList?.addEventListener("click", async (event) => {
   const target = event.target;
@@ -982,11 +1150,87 @@ detailAttachList?.addEventListener("click", async (event) => {
     const sha = removeBtn.dataset.removeAttach;
     detailAttachments = detailAttachments.filter((a) => a.sha256 !== sha);
     await renderDetailAttachments();
+    await persistDetailPanel();
   }
 });
+
+let detailPasteBusy = false;
+
+async function handleDetailClipboard(event) {
+  if (!detailSessionId || detailPasteBusy) return;
+  const clipboard = event.clipboardData;
+  if (!clipboard) return;
+  const files = [];
+  const seen = new Set();
+  const pushFile = (file) => {
+    if (!file) return;
+    const key = `${file.name}|${file.size}|${file.type}|${file.lastModified || 0}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    files.push(file);
+  };
+  if (clipboard.files?.length) {
+    for (const file of clipboard.files) pushFile(file);
+  }
+  if (clipboard.items?.length) {
+    for (const item of clipboard.items) {
+      if (item.kind === "file") pushFile(item.getAsFile());
+    }
+  }
+  if (!files.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (typeof event.stopImmediatePropagation === "function") {
+    event.stopImmediatePropagation();
+  }
+  detailPasteBusy = true;
+  try {
+    await importFilesAsAttachments(files);
+  } finally {
+    detailPasteBusy = false;
+  }
+}
+
+detailPanel?.addEventListener(
+  "paste",
+  (event) => {
+    handleDetailClipboard(event).catch(() => {});
+  },
+  true
+);
+
+["dragenter", "dragover"].forEach((type) => {
+  detailPanel?.addEventListener(type, (event) => {
+    event.preventDefault();
+    detailPanel.classList.add("drag-over");
+  });
+});
+detailPanel?.addEventListener("dragleave", (event) => {
+  if (event.target === detailPanel) detailPanel.classList.remove("drag-over");
+});
+detailPanel?.addEventListener("drop", (event) => {
+  event.preventDefault();
+  detailPanel.classList.remove("drag-over");
+  if (detailPasteBusy) return;
+  const files = event.dataTransfer?.files;
+  if (!files?.length) return;
+  detailPasteBusy = true;
+  importFilesAsAttachments(files)
+    .catch(() => {})
+    .finally(() => {
+      detailPasteBusy = false;
+    });
+});
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && detailSessionId) {
-    closeDetailPanel();
+    if (detailPersistTimer) {
+      clearTimeout(detailPersistTimer);
+      detailPersistTimer = null;
+    }
+    persistDetailPanel()
+      .catch(() => {})
+      .finally(() => closeDetailPanel());
   }
 });
 

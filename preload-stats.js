@@ -46,6 +46,9 @@ contextBridge.exposeInMainWorld("statsApi", {
   pickAttachments() {
     return ipcRenderer.invoke("attachments:pick");
   },
+  saveAttachmentBuffer(payload) {
+    return ipcRenderer.invoke("attachments:from-buffer", payload);
+  },
   readAttachmentPreview(sha256) {
     return ipcRenderer.invoke("attachments:read-preview", sha256);
   },

@@ -444,6 +444,8 @@ body.searching .nav-line {
   grid-template-columns: max-content max-content minmax(0, 1fr);
   gap: 4px;
   -webkit-app-region: no-drag;
+  overflow-y: auto;
+  max-height: calc(100vh - 150px);
 }
 
 .record {
@@ -501,6 +503,70 @@ body.searching .nav-line {
   min-width: 0;
   width: 100%;
   padding-top: 1px;
+}
+
+.record-copy {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.record-details {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  max-height: 7.5em;
+  overflow-x: hidden;
+  overflow-y: auto;
+  cursor: pointer;
+}
+
+.record-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+  max-height: 110px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.record-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 10px;
+  display: grid;
+  place-items: center;
+  -webkit-app-region: no-drag;
+}
+
+.record-thumb img,
+.record-thumb-ph {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.record-thumb.file {
+  padding: 4px;
+  text-align: center;
+  line-height: 1.2;
+  word-break: break-all;
+}
+
+.record-thumb:hover {
+  border-color: rgba(61, 214, 198, 0.5);
 }
 
 .record-device {
@@ -729,6 +795,18 @@ body.searching .nav-line {
   margin-top: 4px;
 }
 
+.detail-paste-hint {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 0;
+}
+
+.detail-panel.drag-over {
+  outline: 1px dashed rgba(61, 214, 198, 0.55);
+  outline-offset: -6px;
+  background: #172028;
+}
+
 .ghost-btn,
 .primary-btn {
   border-radius: 8px;
@@ -813,15 +891,21 @@ body.searching .nav-line {
   gap: 4px;
 }
 
-.detail-actions {
-  margin-top: auto;
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 8px;
+body.mini .record-details {
+  max-height: 5.6em;
+  font-size: 11px;
 }
 
-body.mini .detail-btn,
-body.mini .record-blog-mark {
-  display: none;
+body.mini .record-thumbs {
+  max-height: 72px;
+}
+
+body.mini .record-thumb {
+  width: 36px;
+  height: 36px;
+}
+
+body.mini .record-list {
+  overflow-y: auto;
+  max-height: calc(100vh - 52px);
 }

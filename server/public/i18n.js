@@ -173,6 +173,8 @@
       "app.detail_body_ph": "Write more about this time block…",
       "app.detail_attachments": "Attachments",
       "app.detail_add_file": "Add file",
+      "app.detail_paste_hint":
+        "Paste or drop images/files here — changes save instantly.",
       "app.detail_save": "Save",
       "app.detail_no_files": "No attachments yet.",
       "app.detail_open_file": "Open",
@@ -392,6 +394,7 @@
       "app.detail_body_ph": "把这段时间写成一篇短记录…",
       "app.detail_attachments": "附件",
       "app.detail_add_file": "添加文件",
+      "app.detail_paste_hint": "可直接粘贴或拖入图片/文件，修改会自动保存。",
       "app.detail_save": "保存",
       "app.detail_no_files": "还没有附件。",
       "app.detail_open_file": "打开",

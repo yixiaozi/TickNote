@@ -8,6 +8,7 @@ const {
   ipcMain,
   dialog,
   shell,
+  powerMonitor,
 } = require("electron");
 const fs = require("fs");
 const os = require("os");
@@ -904,29 +905,76 @@ function getMiniBounds() {
   };
 }
 
+/**
+ * Shared topmost level for countdown + history.
+ * pop-up-menu stays above normal apps but remains capturable by Win+Shift+S /
+ * Snipping Tool. screen-saver sits above the snip overlay and often won't capture.
+ */
+const PIN_LEVEL = "pop-up-menu";
+/** Delay blur re-pin so a quick screenshot gesture can finish first. */
+const PIN_AFTER_BLUR_MS = 1600;
+
+let mainPinTimer = null;
+let statsPinTimer = null;
+
+function clearMainPinTimer() {
+  if (!mainPinTimer) return;
+  clearTimeout(mainPinTimer);
+  mainPinTimer = null;
+}
+
+function clearStatsPinTimer() {
+  if (!statsPinTimer) return;
+  clearTimeout(statsPinTimer);
+  statsPinTimer = null;
+}
+
 function pinMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.setAlwaysOnTop(true, "screen-saver");
+  mainWindow.setAlwaysOnTop(true, PIN_LEVEL);
   mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   mainWindow.setSkipTaskbar(true);
   // Main's SetWindowPos can demote other always-on-top windows on Windows;
-  // re-assert the stats pin without touching blur/focus handlers (those break screenshots).
+  // re-assert the stats pin in the same turn.
   pinStatsWindow();
 }
 
-/** Re-assert history window topmost when prefs say so. Safe to call often. */
+/** Re-assert history window topmost when prefs say so. */
 function pinStatsWindow() {
   if (!statsWindow || statsWindow.isDestroyed()) return;
+  if (!statsPrefs.alwaysOnTop) {
+    statsWindow.setAlwaysOnTop(false);
+    return;
+  }
+  statsWindow.setAlwaysOnTop(true, PIN_LEVEL);
+  statsWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+}
+
+function schedulePinMainWindow(delayMs = 0) {
+  clearMainPinTimer();
+  mainPinTimer = setTimeout(() => {
+    mainPinTimer = null;
+    pinMainWindow();
+  }, delayMs);
+}
+
+function schedulePinStatsWindow(delayMs = 0) {
+  clearStatsPinTimer();
   if (!statsPrefs.alwaysOnTop) return;
-  // "floating" stays above normal apps but remains capturable by Win screenshots.
-  // Avoid "screen-saver" — that layer sits above snipping tools and often won't capture.
-  statsWindow.setAlwaysOnTop(true, "floating");
+  statsPinTimer = setTimeout(() => {
+    statsPinTimer = null;
+    pinStatsWindow();
+  }, delayMs);
 }
 
 function applyStatsWindowPrefs() {
   if (!statsWindow || statsWindow.isDestroyed()) return;
 
-  statsWindow.setAlwaysOnTop(Boolean(statsPrefs.alwaysOnTop), "floating");
+  if (statsPrefs.alwaysOnTop) {
+    pinStatsWindow();
+  } else {
+    statsWindow.setAlwaysOnTop(false);
+  }
   statsWindow.setOpacity(statsPrefs.opacity);
   statsWindow.setMovable(!statsPrefs.locked);
   statsWindow.setResizable(!statsPrefs.mini);
@@ -996,6 +1044,27 @@ function isImageMime(mime, name) {
   return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(String(name || ""));
 }
 
+/** Display name like 2026-12-02-16-08.png for images. */
+function timestampAttachmentName(mime, originalName) {
+  const now = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(
+    now.getDate()
+  )}-${p(now.getHours())}-${p(now.getMinutes())}`;
+  let ext = path.extname(String(originalName || "")).toLowerCase();
+  const mimeStr = String(mime || "").toLowerCase();
+  if (!ext || ext === ".bin" || ext === ".tmp") {
+    if (mimeStr.includes("png")) ext = ".png";
+    else if (mimeStr.includes("jpeg") || mimeStr.includes("jpg")) ext = ".jpg";
+    else if (mimeStr.includes("gif")) ext = ".gif";
+    else if (mimeStr.includes("webp")) ext = ".webp";
+    else if (mimeStr.includes("bmp")) ext = ".bmp";
+    else if (mimeStr.includes("svg")) ext = ".svg";
+    else ext = ".png";
+  }
+  return `${stamp}${ext}`;
+}
+
 function storeAttachmentBuffer(buffer, { name, mime } = {}) {
   if (!Buffer.isBuffer(buffer) || buffer.length <= 0) {
     throw new Error("Invalid attachment");
@@ -1008,10 +1077,14 @@ function storeAttachmentBuffer(buffer, { name, mime } = {}) {
   if (!fs.existsSync(dest)) {
     fs.writeFileSync(dest, buffer);
   }
+  const resolvedMime = String(mime || guessMimeFromName(name)).slice(0, 120);
+  const displayName = isImageMime(resolvedMime, name)
+    ? timestampAttachmentName(resolvedMime, name)
+    : String(name || "file").slice(0, 255);
   return {
     id: sha256.slice(0, 12),
-    name: String(name || "file").slice(0, 255),
-    mime: String(mime || guessMimeFromName(name)).slice(0, 120),
+    name: displayName,
+    mime: resolvedMime,
     size: buffer.length,
     sha256,
     createdAt: new Date().toISOString(),
@@ -1711,15 +1784,22 @@ function openStatsWindow() {
     applyStatsWindowPrefs();
     statsWindow?.show();
     // Windows sometimes ignores the first always-on-top before the window is shown.
-    setTimeout(pinStatsWindow, 0);
-    setTimeout(pinStatsWindow, 80);
+    schedulePinStatsWindow(0);
+    schedulePinStatsWindow(120);
   });
 
-  // Do not re-pin on blur/focus: repeatedly calling setAlwaysOnTop reshuffles the
-  // window layer and breaks screenshot tools while pinned. Re-assert instead from
-  // pinMainWindow / setBounds / show (see pinStatsWindow).
-
+  // Immediate blur re-pin fights Win snipping tools. Delay so a capture can finish;
+  // still recover if another app stole the topmost slot.
+  statsWindow.on("blur", () => {
+    if (!statsPrefs.alwaysOnTop) return;
+    schedulePinStatsWindow(PIN_AFTER_BLUR_MS);
+  });
+  statsWindow.on("focus", () => {
+    clearStatsPinTimer();
+    pinStatsWindow();
+  });
   statsWindow.on("show", () => {
+    clearStatsPinTimer();
     pinStatsWindow();
   });
 
@@ -1732,6 +1812,7 @@ function openStatsWindow() {
   });
 
   statsWindow.on("closed", () => {
+    clearStatsPinTimer();
     statsWindow = null;
   });
 }
@@ -1940,6 +2021,7 @@ function buildTrayMenu() {
         if (!mainWindow) return;
         mainWindow.show();
         mainWindow.focus();
+        pinMainWindow();
       },
     },
     {
@@ -2102,16 +2184,22 @@ function createWindow() {
     mainWindow?.show();
   });
 
-  // Windows may briefly drop always-on-top when the note input blurs.
+  // Delayed blur re-pin: instant re-assert jumps above Snipping Tool / Win+Shift+S
+  // and the small window then "can't be captured". Recover after the gesture.
   mainWindow.on("blur", () => {
-    setTimeout(pinMainWindow, 0);
-    setTimeout(pinMainWindow, 80);
-    setTimeout(pinMainWindow, 250);
+    schedulePinMainWindow(PIN_AFTER_BLUR_MS);
   });
-  mainWindow.on("focus", () => pinMainWindow());
-  mainWindow.on("show", () => pinMainWindow());
+  mainWindow.on("focus", () => {
+    clearMainPinTimer();
+    pinMainWindow();
+  });
+  mainWindow.on("show", () => {
+    clearMainPinTimer();
+    pinMainWindow();
+  });
 
   mainWindow.on("closed", () => {
+    clearMainPinTimer();
     mainWindow = null;
   });
 }
@@ -2142,6 +2230,7 @@ function createTray() {
     } else {
       mainWindow.show();
       mainWindow.focus();
+      pinMainWindow();
     }
   });
 }
@@ -2170,7 +2259,9 @@ ipcMain.on("countdown:resize-height", (_event, contentHeight) => {
   );
   const bounds = mainWindow.getBounds();
   if (bounds.height === height) return;
+  // setBounds drops Z-order on Windows; re-pin after resize.
   mainWindow.setBounds({ ...bounds, height }, false);
+  pinMainWindow();
 });
 
 ipcMain.handle("stats:get-prefs", () => getStatsPrefsPayload());
@@ -2299,6 +2390,8 @@ ipcMain.handle("sessions:save-draft", (_event, draft) => {
   }
   saveDraft({
     note: String(draft.note || "").trim() || t("common.unnamed"),
+    details: normalizeDetails(draft.details),
+    attachments: normalizeAttachments(draft.attachments),
     rounds: Math.max(0, Number(draft.rounds) || 0),
     minutes: Math.max(0, Number(draft.minutes) || 0),
     startedAt: draft.startedAt || null,
@@ -2347,6 +2440,27 @@ ipcMain.handle("attachments:pick", async () => {
     }
   }
   return metas;
+});
+
+ipcMain.handle("attachments:from-buffer", async (_event, payload) => {
+  if (!payload || typeof payload !== "object") return null;
+  const base64 = String(payload.base64 || "").replace(/^data:[^;]+;base64,/, "");
+  if (!base64) return null;
+  try {
+    const buffer = Buffer.from(base64, "base64");
+    const mime = payload.mime || guessMimeFromName(payload.name);
+    const name =
+      String(payload.name || "").trim() ||
+      timestampAttachmentName(mime, "paste.bin");
+    const meta = storeAttachmentBuffer(buffer, { name, mime });
+    return uploadAttachmentIfLoggedIn(meta);
+  } catch (err) {
+    dialog.showErrorBox(
+      t("dialog.attach_fail_title"),
+      err.message || String(err)
+    );
+    return null;
+  }
 });
 
 ipcMain.handle("attachments:read-preview", (_event, sha256) => {
@@ -2608,11 +2722,21 @@ if (!gotLock) {
       syncNow({ quiet: true }).catch(() => {});
     }
 
+    // Sleep / display changes often drop HWND_TOPMOST on Windows.
+    const reassertPins = () => {
+      pinMainWindow();
+      pinStatsWindow();
+    };
+    screen.on("display-metrics-changed", reassertPins);
+    powerMonitor.on("resume", reassertPins);
+    powerMonitor.on("unlock-screen", reassertPins);
+
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {
         createWindow();
       } else {
         mainWindow?.show();
+        pinMainWindow();
       }
     });
   });

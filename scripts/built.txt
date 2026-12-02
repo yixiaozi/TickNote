@@ -1,0 +1,1 @@
+.\scripts\Build-TickNote.ps1 -OutputDir E:\TickNote
