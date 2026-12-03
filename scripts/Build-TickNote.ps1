@@ -15,6 +15,9 @@
 .PARAMETER SkipInstall
   Skip npm install.
 
+.PARAMETER NoLaunch
+  Do not start the built app after a successful build.
+
 .EXAMPLE
   .\scripts\Build-TickNote.ps1
 
@@ -28,7 +31,8 @@
 param(
   [string]$OutputDir = "",
   [string]$DeployDir = "",
-  [switch]$SkipInstall
+  [switch]$SkipInstall,
+  [switch]$NoLaunch
 )
 
 $ErrorActionPreference = "Stop"
@@ -81,6 +85,7 @@ if (-not $portablePath -or -not (Test-Path $portablePath)) {
 Write-Host ""
 Write-Host "Built: $portablePath"
 
+$launchPath = $portablePath
 if ($DeployDir) {
   $DeployDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DeployDir)
   New-Item -ItemType Directory -Force -Path $DeployDir | Out-Null
@@ -91,6 +96,23 @@ if ($DeployDir) {
   Write-Host "Deployed:"
   Write-Host "  $versioned"
   Write-Host "  $latest"
+  $launchPath = $latest
+}
+
+if (-not $NoLaunch) {
+  # Prefer freshly unpacked build when present — starts faster than the portable stub.
+  $unpackedExe = Join-Path $OutputDir "win-unpacked\$product.exe"
+  if (Test-Path $unpackedExe) {
+    $launchPath = $unpackedExe
+  }
+
+  Write-Host ""
+  Write-Host "==> Stopping old $product processes (if any)"
+  Get-Process -Name $product -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 400
+
+  Write-Host "==> Launching $launchPath"
+  Start-Process -FilePath $launchPath
 }
 
 Write-Host "Done."

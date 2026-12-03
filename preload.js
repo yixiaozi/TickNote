@@ -37,6 +37,9 @@ contextBridge.exposeInMainWorld("countdownApi", {
   saveDraft(draft) {
     return ipcRenderer.invoke("sessions:save-draft", draft);
   },
+  getDraft() {
+    return ipcRenderer.invoke("sessions:get-draft");
+  },
   clearDraft() {
     return ipcRenderer.invoke("sessions:clear-draft");
   },

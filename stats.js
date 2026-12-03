@@ -822,8 +822,19 @@ function setSessions(sessions) {
   if (recordListEl) recordListEl.scrollTop = listTop;
 }
 
+function cleanNoteForSave(note) {
+  let n = String(note || "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\r\n/g, "\n")
+    .trim();
+  n = n.replace(/[\s\u3000]+/g, " ").trim();
+  // Typing after the default title often yields「未命名xxx」— keep xxx only.
+  n = n.replace(/^(未命名|Untitled)\s*/i, "").trim();
+  return n || t("common.unnamed");
+}
+
 async function saveNote(sessionId, note) {
-  const cleaned = note.trim() || t("common.unnamed");
+  const cleaned = cleanNoteForSave(note);
   const sessions = await window.statsApi.update({
     id: sessionId,
     note: cleaned,

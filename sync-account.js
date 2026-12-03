@@ -173,14 +173,37 @@ function mergeSessions(localSessions, remoteSessions) {
     });
   }
   for (const remote of remoteSessions || []) {
-    if (!remote?.id || remote.deleted) {
-      if (remote?.deleted && remote.id) map.delete(remote.id);
-      continue;
-    }
+    if (!remote?.id) continue;
     const local = map.get(remote.id);
     const remoteUpdated = remote.updatedAt || remote.endedAt || "";
     const localUpdated =
       (local && (local.updatedAt || local.endedAt || local.startedAt)) || "";
+
+    // Cloud tombstone: drop or keep a local delete marker.
+    if (remote.deleted) {
+      if (!local || String(remoteUpdated) >= String(localUpdated)) {
+        map.set(remote.id, {
+          id: remote.id,
+          note: remote.note || local?.note || "",
+          details: "",
+          attachments: [],
+          rounds: 0,
+          minutes: 0,
+          device: remote.device || local?.device || "",
+          startedAt: remote.startedAt || local?.startedAt || null,
+          endedAt: remote.endedAt || local?.endedAt || null,
+          updatedAt: remote.updatedAt || remoteUpdated || new Date().toISOString(),
+          deleted: true,
+        });
+      }
+      continue;
+    }
+
+    // Local merge already deleted this id — don't let an older cloud copy revive it.
+    if (local?.deleted && String(localUpdated) >= String(remoteUpdated)) {
+      continue;
+    }
+
     if (!local || String(remoteUpdated) > String(localUpdated)) {
       map.set(remote.id, {
         id: remote.id,
@@ -195,7 +218,7 @@ function mergeSessions(localSessions, remoteSessions) {
         startedAt: remote.startedAt || null,
         endedAt: remote.endedAt || null,
         updatedAt: remote.updatedAt || remote.endedAt || null,
-        deleted: remote.deleted,
+        deleted: false,
       });
     }
   }

@@ -46,8 +46,9 @@
       "main.loop_suffix": "",
       "main.note_placeholder": "What are you doing… (e.g. 6m eat|sleep)",
       "main.note_title":
-        "Enter ends this round; paste image/file anywhere on the widget",
+        "Enter / Ctrl+Enter / Alt+Enter ends this round; Shift+Enter opens details; paste image/file anywhere",
       "main.details_placeholder": "Detailed note…",
+      "main.details_title": "Ctrl+Enter / Alt+Enter ends this round",
       "main.tray_label": "{time} · R{loops}",
 
       "stats.title": "TickNote Stats",
@@ -284,8 +285,10 @@
       "main.loop_prefix": "第",
       "main.loop_suffix": "轮",
       "main.note_placeholder": "正在做什么…（如 6m 吃饭|睡觉）",
-      "main.note_title": "回车结束本轮；可在小窗任意处粘贴图片/文件",
+      "main.note_title":
+        "回车 / Ctrl+Enter / Alt+Enter 结束本轮；Shift+Enter 打开详细备注；可在小窗任意处粘贴图片/文件",
       "main.details_placeholder": "详细备注…",
+      "main.details_title": "Ctrl+Enter / Alt+Enter 结束本轮",
       "main.tray_label": "{time} · 第{loops}轮",
 
       "stats.title": "TickNote 统计",

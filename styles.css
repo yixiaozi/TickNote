@@ -91,13 +91,14 @@ body {
 }
 
 .note-input {
-  min-height: 26px;
+  min-height: 28px;
   max-height: 88px;
   overflow-x: hidden;
-  overflow-y: auto;
+  overflow-y: hidden;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
+  scrollbar-width: thin;
 }
 
 .details-wrap {

@@ -711,7 +711,7 @@ function ensureLocalMcp() {
   if (localMcp) return localMcp;
   localMcp = createLocalMcpServer({
     port: mcpPort,
-    getSessions: () => loadSessions(),
+    getSessions: () => visibleSessions(loadSessions()),
     getToken: () => mcpToken,
     getInfo: () => ({
       app: APP_DISPLAY_NAME,
@@ -809,8 +809,11 @@ async function pullRemoteSessions() {
   const localBefore = loadSessions();
   const payload = await accountApi.pull();
   const incoming = payload.sessions || [];
+  // Only peer devices force a live-timer restart. Same-device / overlapping
+  // local draft must NOT restart — that was resetting「第N轮」every sync.
   const foreignRecent = findRecentForeignSessions(localBefore, incoming, {
     myDevice: getDeviceLabel(),
+    windowMs: 15 * 60 * 1000,
   });
   const merged = mergeSessions(localBefore, incoming);
   const adjacent = mergeAdjacentIdenticalSessions(merged);
@@ -820,8 +823,6 @@ async function pullRemoteSessions() {
   saveSettings();
   ensureAttachmentsCached(adjacent.sessions).catch(() => {});
 
-  // Another device just logged a session — drop local draft and restart timer
-  // so wall-clock ranges do not overlap across clients.
   if (foreignRecent.length > 0) {
     clearDraft();
     sendToRenderer("countdown:restart-from-remote", {
@@ -1131,10 +1132,11 @@ let lastBroadcastFingerprint = "";
 
 function broadcastSessions(sessions, { force = false } = {}) {
   if (!statsWindow || statsWindow.isDestroyed()) return;
-  const fp = sessionsFingerprint(sessions);
+  const visible = visibleSessions(sessions);
+  const fp = sessionsFingerprint(visible);
   if (!force && fp === lastBroadcastFingerprint) return;
   lastBroadcastFingerprint = fp;
-  statsWindow.webContents.send("stats:data", sessions);
+  statsWindow.webContents.send("stats:data", visible);
 }
 
 function rememberStatsBounds() {
@@ -1225,11 +1227,32 @@ function saveSessions(sessions) {
   writeJson(SESSIONS_PATH(), sessions);
 }
 
-const ADJACENT_MERGE_MS = 5000;
+// Same-title rows that look continuous in the HH:mm UI may still be minutes
+// apart in ISO time. Generous slack keeps "rename to same title → merge" reliable.
+const ADJACENT_MERGE_MS = 30 * 60 * 1000;
+
+/**
+ * Normalize a note for storage / merge comparison.
+ * Contenteditable edits often leave a leading「未命名」when the user types
+ * after the default title — strip that so same activity names can merge.
+ */
+function normalizeNoteTitle(note) {
+  let n = String(note || "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\r\n/g, "\n")
+    .trim();
+  n = n.replace(/[\s\u3000]+/g, " ").trim();
+  // "未命名重新成了软件。" → "重新成了软件。"
+  n = n.replace(/^(未命名|Untitled)\s*/i, "").trim();
+  if (!n) return "";
+  return n;
+}
 
 function noteMergeKey(note) {
-  const n = String(note || "").trim();
+  let n = normalizeNoteTitle(note);
   if (!n || n === "未命名" || n === "Untitled") return "";
+  // Trailing sentence punctuation should not block a merge.
+  n = n.replace(/[。．.!?！？…]+$/g, "");
   return n;
 }
 
@@ -1273,6 +1296,23 @@ function sessionHasBlogContent(session) {
   );
 }
 
+/** Prefer non-empty details; if both differ, keep both (joined). */
+function mergeDetailsPreferPresent(a, b) {
+  const da = String(a || "").trim();
+  const db = String(b || "").trim();
+  if (!da) return normalizeDetails(db);
+  if (!db) return normalizeDetails(da);
+  if (da === db) return normalizeDetails(da);
+  return normalizeDetails(`${da}\n${db}`);
+}
+
+function mergeAttachmentLists(a, b) {
+  return normalizeAttachments([
+    ...(Array.isArray(a) ? a : []),
+    ...(Array.isArray(b) ? b : []),
+  ]);
+}
+
 function sessionRangeMs(session) {
   const start = new Date(session.startedAt || session.endedAt || 0).getTime();
   const end = new Date(session.endedAt || session.startedAt || 0).getTime();
@@ -1291,31 +1331,79 @@ function rangesOverlapOrTouch(aStart, aEnd, bStart, bEnd, slack = ADJACENT_MERGE
   return a0 <= b1 + slack && b0 <= a1 + slack;
 }
 
-/** Merge overlapping / back-to-back sessions with the same note (and device). */
+function isDeletedSession(session) {
+  return Boolean(session?.deleted);
+}
+
+function visibleSessions(sessions) {
+  return (Array.isArray(sessions) ? sessions : []).filter(
+    (s) => s && !isDeletedSession(s)
+  );
+}
+
+function makeDeleteTombstone(session, stamp) {
+  return {
+    id: session.id,
+    note: session.note || "",
+    details: "",
+    attachments: [],
+    rounds: 0,
+    minutes: 0,
+    device: session.device || "",
+    startedAt: session.startedAt || null,
+    endedAt: session.endedAt || null,
+    updatedAt: stamp,
+    deleted: true,
+  };
+}
+
+/**
+ * Same title + near/overlapping in time → one row.
+ * Range = earliest start … latest end (minutes follow that span).
+ * Absorbed rows become deleted tombstones so cloud sync can drop them too.
+ */
 function mergeAdjacentIdenticalSessions(sessions) {
   if (!Array.isArray(sessions) || sessions.length < 2) {
     return { sessions: sessions || [], changed: false };
   }
 
-  const ordered = [...sessions].sort((a, b) => {
+  const priorTombs = sessions.filter(
+    (s) => s?.id && isDeletedSession(s)
+  );
+  const live = sessions.filter((s) => s?.id && !isDeletedSession(s));
+  if (live.length < 2) {
+    return { sessions: sessions || [], changed: false };
+  }
+
+  const ordered = [...live].sort((a, b) => {
     const ra = sessionRangeMs(a);
     const rb = sessionRangeMs(b);
     if (ra.start !== rb.start) return ra.start - rb.start;
     return ra.end - rb.end;
   });
 
+  const byId = new Map(live.map((s) => [s.id, s]));
   const absorbed = new Set();
   const kept = [];
   let changed = false;
+  const stamp = new Date().toISOString();
 
   for (let i = 0; i < ordered.length; i += 1) {
     const seed = ordered[i];
     if (!seed || absorbed.has(seed.id)) continue;
 
-    let cur = { ...seed };
+    let cur = {
+      ...seed,
+      note: normalizeNoteTitle(seed.note) || seed.note || t("common.unnamed"),
+      deleted: false,
+    };
     let { start: curStart, end: curEnd } = sessionRangeMs(cur);
-    let key = noteMergeKey(cur.note);
-    let device = String(cur.device || "").trim();
+    const key = noteMergeKey(cur.note);
+    // Blank/unnamed titles do not auto-merge — avoids glueing unrelated stubs.
+    if (!key) {
+      kept.push(cur);
+      continue;
+    }
     let grew = true;
 
     while (grew) {
@@ -1324,10 +1412,6 @@ function mergeAdjacentIdenticalSessions(sessions) {
         const other = ordered[j];
         if (!other || absorbed.has(other.id) || other.id === cur.id) continue;
         if (noteMergeKey(other.note) !== key) continue;
-        // Never merge blog entries (details/attachments) into adjacent blocks.
-        if (sessionHasBlogContent(cur) || sessionHasBlogContent(other)) continue;
-        const otherDevice = String(other.device || "").trim();
-        if (device && otherDevice && device !== otherDevice) continue;
 
         const { start: oStart, end: oEnd } = sessionRangeMs(other);
         if (!rangesOverlapOrTouch(curStart, curEnd, oStart, oEnd)) continue;
@@ -1338,27 +1422,28 @@ function mergeAdjacentIdenticalSessions(sessions) {
         const endedAt = new Date(newEnd).toISOString();
         const curRounds = Math.max(0, Number(cur.rounds) || 0);
         const otherRounds = Math.max(0, Number(other.rounds) || 0);
-        const interiorOverlap = Math.min(curEnd, oEnd) > Math.max(curStart, oStart);
+        const interiorOverlap =
+          Math.min(curEnd, oEnd) > Math.max(curStart, oStart);
+        const noteA = normalizeNoteTitle(cur.note);
+        const noteB = normalizeNoteTitle(other.note);
         cur = {
           ...cur,
-          note: cur.note || other.note || "",
-          details: "",
-          attachments: [],
+          note: noteA || noteB || cur.note || other.note || "",
+          details: mergeDetailsPreferPresent(cur.details, other.details),
+          attachments: mergeAttachmentLists(cur.attachments, other.attachments),
           startedAt,
           endedAt,
-          // Wall-clock span is the source of truth (do not sum overlapping minutes).
           minutes: minutesFromRange(startedAt, endedAt, 0),
-          // Overlap (e.g. quit+draft duplicate): keep the denser rounds; abut: sum.
           rounds: interiorOverlap
             ? Math.max(curRounds, otherRounds)
             : curRounds + otherRounds,
-          device: device || otherDevice,
-          updatedAt: new Date().toISOString(),
+          device: String(cur.device || other.device || "").trim(),
+          updatedAt: stamp,
+          deleted: false,
         };
         absorbed.add(other.id);
         curStart = newStart;
         curEnd = newEnd;
-        if (!device && otherDevice) device = otherDevice;
         changed = true;
         grew = true;
       }
@@ -1373,7 +1458,25 @@ function mergeAdjacentIdenticalSessions(sessions) {
     return tb - ta;
   });
 
-  return { sessions: kept, changed };
+  const tombById = new Map();
+  for (const tomb of priorTombs) {
+    tombById.set(tomb.id, tomb);
+  }
+  for (const id of absorbed) {
+    const raw = byId.get(id);
+    if (!raw) continue;
+    tombById.set(id, makeDeleteTombstone(raw, stamp));
+  }
+
+  // Survivor rows must not stay as tombstones.
+  for (const row of kept) {
+    tombById.delete(row.id);
+  }
+
+  return {
+    sessions: [...kept, ...tombById.values()],
+    changed,
+  };
 }
 
 /** Recompute minutes from start/end so history matches the time range. */
@@ -1387,13 +1490,17 @@ function repairSessionDurations() {
     const endedAt = raw.endedAt || raw.updatedAt || null;
     const minutes = minutesFromRange(startedAt, endedAt, raw.minutes);
     const prev = Math.round((Number(raw.minutes) || 0) * 10) / 10;
-    if (Math.abs(minutes - prev) <= 0.05) {
+    const note = normalizeNoteTitle(raw.note) || t("common.unnamed");
+    const noteChanged = note !== String(raw.note || "").trim();
+    const minutesChanged = Math.abs(minutes - prev) > 0.05;
+    if (!noteChanged && !minutesChanged) {
       return raw;
     }
     changed = true;
     return {
       ...raw,
-      minutes,
+      note,
+      minutes: minutesChanged ? minutes : prev,
       rounds: Math.max(0, Number(raw.rounds) || 0),
       updatedAt: now,
     };
@@ -1438,7 +1545,7 @@ function normalizeSession(session, existingId) {
   const minutes = minutesFromRange(startedAt, endedAt, session.minutes);
   return {
     id: existingId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    note: String(session.note || "").trim() || t("common.unnamed"),
+    note: normalizeNoteTitle(session.note) || t("common.unnamed"),
     details: normalizeDetails(session.details),
     attachments: normalizeAttachments(session.attachments),
     rounds: Math.max(0, Number(session.rounds) || 0),
@@ -1447,6 +1554,7 @@ function normalizeSession(session, existingId) {
     startedAt,
     endedAt,
     updatedAt: session.updatedAt || endedAt,
+    deleted: Boolean(session.deleted),
   };
 }
 
@@ -1643,10 +1751,47 @@ function expandSessionByNotePipe(session, existingId) {
   return out;
 }
 
-/** Promote unfinished draft into permanent history. Returns true if saved. */
+/** Resume a draft across quit only within this window; longer gaps get settled. */
+const DRAFT_RESUME_MAX_MS = 12 * 60 * 60 * 1000;
+
+function isBlankNoteText(note) {
+  const n = String(note || "").trim();
+  if (!n) return true;
+  if (n === "未命名" || n === "Untitled") return true;
+  try {
+    if (n === t("common.unnamed")) return true;
+  } catch {
+    // i18n may not be ready in some boot paths
+  }
+  return false;
+}
+
+function draftHasUserContent(draft) {
+  if (!draft) return false;
+  if (!isBlankNoteText(draft.note)) return true;
+  if (String(draft.details || "").trim()) return true;
+  return Array.isArray(draft.attachments) && draft.attachments.length > 0;
+}
+
+/** Blank stubs under 1 minute stay as drafts — never permanent history. */
+function shouldCommitSession(session) {
+  if (!isMeaningful(session)) return false;
+  if (draftHasUserContent(session)) return true;
+  const minutes = minutesFromRange(
+    session.startedAt,
+    session.endedAt || session.updatedAt,
+    session.minutes
+  );
+  return minutes >= 1;
+}
+
+/**
+ * Promote unfinished draft into permanent history.
+ * Normal quit/start resumes the draft within DRAFT_RESUME_MAX_MS instead.
+ */
 function promoteDraftToSession() {
   const draft = loadDraft();
-  if (!isMeaningful(draft)) {
+  if (!shouldCommitSession(draft)) {
     clearDraft();
     return false;
   }
@@ -1664,9 +1809,94 @@ function promoteDraftToSession() {
   return true;
 }
 
-/** Promote unfinished draft into permanent history after crash/force quit. */
-function consumeDraftOnStartup() {
-  promoteDraftToSession();
+/**
+ * If quit accidentally committed a tiny blank「未命名」, fold it back into
+ * a live draft so relaunch continues the same clock instead of 第0轮.
+ */
+function reclaimDanglingShortSession() {
+  if (loadDraft()) return;
+  const sessions = loadSessions();
+  if (!sessions.length) return;
+  const latest = [...sessions].sort(
+    (a, b) => sessionRangeMs(b).end - sessionRangeMs(a).end
+  )[0];
+  if (!latest?.id || draftHasUserContent(latest)) return;
+  const endMs = sessionRangeMs(latest).end;
+  // Same window as draft resume — otherwise a short blank commit older than
+  // a few minutes leaves the next launch stuck at 第0/1轮 with a dead stub.
+  if (!Number.isFinite(endMs) || Date.now() - endMs > DRAFT_RESUME_MAX_MS) {
+    return;
+  }
+  const minutes = minutesFromRange(
+    latest.startedAt,
+    latest.endedAt,
+    latest.minutes
+  );
+  if (minutes >= 1) return;
+
+  const next = sessions.filter((s) => s.id !== latest.id);
+  saveSessions(next);
+  saveDraft({
+    note: latest.note || t("common.unnamed"),
+    details: normalizeDetails(latest.details),
+    attachments: normalizeAttachments(latest.attachments),
+    rounds: Math.max(0, Number(latest.rounds) || 0),
+    minutes,
+    startedAt: latest.startedAt,
+    endedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+  broadcastSessions(next, { force: true });
+}
+
+/**
+ * Before the widget loads: drop absurdly old blank drafts, settle long-lived
+ * drafts into history, and reclaim tiny blank commits so relaunch resumes.
+ */
+function prepareDraftForLaunch() {
+  reclaimDanglingShortSession();
+
+  const draft = loadDraft();
+  if (!draft || !draft.startedAt) {
+    clearDraft();
+    return;
+  }
+  const startMs = new Date(draft.startedAt).getTime();
+  if (!Number.isFinite(startMs)) {
+    clearDraft();
+    return;
+  }
+  const elapsed = Date.now() - startMs;
+  const touchMs = new Date(
+    draft.updatedAt || draft.endedAt || draft.startedAt
+  ).getTime();
+  const stale =
+    !Number.isFinite(touchMs) || Date.now() - touchMs > DRAFT_RESUME_MAX_MS;
+  const tooLong = elapsed > DRAFT_RESUME_MAX_MS;
+  if (!tooLong && !stale) return;
+
+  if (draftHasUserContent(draft) && shouldCommitSession(draft)) {
+    promoteDraftToSession();
+  } else {
+    clearDraft();
+  }
+}
+
+/** True when a saved session interior-overlaps the open draft start→now. */
+function draftOverlapsSessions(draft, sessions) {
+  if (!draft?.startedAt) return false;
+  const d0 = new Date(draft.startedAt).getTime();
+  if (!Number.isFinite(d0)) return false;
+  const d1 = Date.now();
+  for (const session of sessions || []) {
+    if (!session || session.deleted) continue;
+    const { start, end } = sessionRangeMs(session);
+    const s0 = Math.min(start, end);
+    const s1 = Math.max(start, end);
+    // Require interior overlap — mere abutment with the previous record is OK.
+    if (Math.min(d1, s1) > Math.max(d0, s0)) return true;
+  }
+  return false;
 }
 
 function openSettingsWindow() {
@@ -2296,7 +2526,7 @@ ipcMain.handle("stats:set-prefs", (_event, patch) => {
   return getStatsPrefsPayload();
 });
 
-ipcMain.handle("sessions:list", () => loadSessions());
+ipcMain.handle("sessions:list", () => visibleSessions(loadSessions()));
 
 ipcMain.handle("sessions:dismissed-gaps", () => dismissedGaps);
 
@@ -2316,6 +2546,23 @@ ipcMain.handle("sessions:add", (_event, session) => {
     return loadSessions();
   }
 
+  // Tiny blank stubs are not history — keep/resume as draft instead.
+  if (!shouldCommitSession(session)) {
+    if (session.startedAt) {
+      saveDraft({
+        note: String(session.note || "").trim() || t("common.unnamed"),
+        details: normalizeDetails(session.details),
+        attachments: normalizeAttachments(session.attachments),
+        rounds: Math.max(0, Number(session.rounds) || 0),
+        minutes: Math.max(0, Number(session.minutes) || 0),
+        startedAt: session.startedAt,
+        endedAt: session.endedAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    return visibleSessions(loadSessions());
+  }
+
   const sessions = loadSessions();
   const expanded = expandSessionByNotePipe(session);
   sessions.unshift(...expanded);
@@ -2324,15 +2571,17 @@ ipcMain.handle("sessions:add", (_event, session) => {
   clearDraft();
   broadcastSessions(merged.sessions, { force: true });
   syncNow({ quiet: true }).catch(() => {});
-  return merged.sessions;
+  return visibleSessions(merged.sessions);
 });
 
 ipcMain.handle("sessions:update", (_event, payload) => {
-  if (!payload || !payload.id) return loadSessions();
+  if (!payload || !payload.id) return visibleSessions(loadSessions());
 
   const sessions = loadSessions();
-  const index = sessions.findIndex((s) => s.id === payload.id);
-  if (index < 0) return sessions;
+  const index = sessions.findIndex(
+    (s) => s.id === payload.id && !isDeletedSession(s)
+  );
+  if (index < 0) return visibleSessions(sessions);
 
   const current = sessions[index];
   const now = new Date().toISOString();
@@ -2353,6 +2602,7 @@ ipcMain.handle("sessions:update", (_event, payload) => {
         payload.startedAt !== undefined ? payload.startedAt : current.startedAt,
       endedAt: payload.endedAt !== undefined ? payload.endedAt : current.endedAt,
       updatedAt: now,
+      deleted: false,
     },
     current.id
   );
@@ -2368,23 +2618,25 @@ ipcMain.handle("sessions:update", (_event, payload) => {
 
   const merged = mergeAdjacentIdenticalSessions(sessions);
   saveSessions(merged.sessions);
-  if (didSplit || merged.changed) {
+  // Note edits often trigger a same-title merge — always refresh listeners.
+  if (didSplit || merged.changed || payload.note !== undefined) {
     broadcastSessions(merged.sessions, { force: true });
   } else {
-    // Skip immediate broadcast: caller already has return value; avoids list flash
-    // while focus leaves the note. Sync will broadcast only if merge changes data.
-    lastBroadcastFingerprint = sessionsFingerprint(merged.sessions);
+    lastBroadcastFingerprint = sessionsFingerprint(
+      visibleSessions(merged.sessions)
+    );
   }
-  // Push first so remote gets the edit before any pull/merge.
+  // Push first so remote gets the edit (and merge tombstones) before pull.
   pushLocalSessions()
     .then(() => syncNow({ quiet: true }))
     .catch(() => {});
-  return merged.sessions;
+  return visibleSessions(merged.sessions);
 });
 
 ipcMain.handle("sessions:save-draft", (_event, draft) => {
   if (!draft || typeof draft !== "object") return false;
-  if (!isMeaningful(draft)) {
+  // Quit/resume needs even sub-threshold drafts; only require a start time.
+  if (!draft.startedAt) {
     clearDraft();
     return false;
   }
@@ -2400,6 +2652,8 @@ ipcMain.handle("sessions:save-draft", (_event, draft) => {
   });
   return true;
 });
+
+ipcMain.handle("sessions:get-draft", () => loadDraft());
 
 ipcMain.handle("sessions:clear-draft", () => {
   clearDraft();
@@ -2704,23 +2958,29 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     await ensureDataDirectoryConfigured();
     loadSettings();
-    consumeDraftOnStartup();
     repairSessionDurations();
+    prepareDraftForLaunch();
 
     if (process.platform === "darwin" && app.dock) {
       app.dock.hide();
     }
 
     Menu.setApplicationMenu(null);
+    // Sync before showing the widget when possible, so cloud-newer history
+    // can clear a stale draft before the renderer resumes it.
+    if (accountToken) {
+      try {
+        await syncNow({ quiet: true });
+      } catch {
+        // Offline / auth errors — continue with local draft rules.
+      }
+    }
     createWindow();
     createTray();
     startSyncTimer();
     syncLocalMcpServer().catch((err) => {
       mcpLastError = err?.message || String(err);
     });
-    if (accountToken) {
-      syncNow({ quiet: true }).catch(() => {});
-    }
 
     // Sleep / display changes often drop HWND_TOPMOST on Windows.
     const reassertPins = () => {
@@ -2753,7 +3013,9 @@ async function finalizeBeforeQuit() {
     mainWindow.setClosable(true);
   }
 
-  // Ask renderer to write the latest draft, then promote it into history.
+  // Persist the open round as a draft so the next launch can continue it
+  // (covering the offline gap). Do not promote into history on quit —
+  // that used to create a short「未命名」plus an idle gap on restart.
   try {
     if (mainWindow && !mainWindow.isDestroyed()) {
       await mainWindow.webContents.executeJavaScript(
@@ -2764,13 +3026,7 @@ async function finalizeBeforeQuit() {
       );
     }
   } catch {
-    // Fall through to disk draft promotion.
-  }
-
-  try {
-    promoteDraftToSession();
-  } catch {
-    // Best-effort; avoid blocking quit.
+    // Best-effort; last autosaved draft.json is still usable.
   }
 
   if (localMcp) {

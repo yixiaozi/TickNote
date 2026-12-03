@@ -113,7 +113,7 @@ function updateTray(timeLabel, loops) {
 }
 
 function renderLoopCount(loops) {
-  loopCountEl.textContent = String(loops);
+  loopCountEl.textContent = String(Math.max(0, Number(loops) || 0));
 }
 
 function syncActiveElapsed() {
@@ -220,20 +220,26 @@ async function renderAttachRow() {
 
 function autoGrowTextarea(el, { minHeight, maxHeight }) {
   if (!el) return;
-  el.style.height = "0px";
+  // Grow from the min height — collapsing to 0px makes empty textareas
+  // report a multi-line scrollHeight on Windows.
+  el.style.height = `${minHeight}px`;
+  el.style.overflowY = "hidden";
+  if (!(el.value || "")) {
+    return;
+  }
   const styles = window.getComputedStyle(el);
   const borderY =
     (parseFloat(styles.borderTopWidth) || 0) +
     (parseFloat(styles.borderBottomWidth) || 0);
-  const next = Math.min(
-    maxHeight,
-    Math.max(minHeight, el.scrollHeight + borderY)
-  );
+  const needed = el.scrollHeight + borderY;
+  const next = Math.min(maxHeight, Math.max(minHeight, needed));
   el.style.height = `${next}px`;
+  // Only show a scrollbar once content is clamped to max height.
+  el.style.overflowY = needed > maxHeight + 1 ? "auto" : "hidden";
 }
 
 function syncWidgetHeight() {
-  autoGrowTextarea(noteInput, { minHeight: 26, maxHeight: 88 });
+  autoGrowTextarea(noteInput, { minHeight: 28, maxHeight: 88 });
   if (detailsInput && !detailsWrap?.classList.contains("hidden")) {
     autoGrowTextarea(detailsInput, { minHeight: 44, maxHeight: 110 });
   }
@@ -325,16 +331,29 @@ function persistDraft(force = false) {
   if (!force && now - lastDraftSaveAt < 5000) return;
 
   const draft = buildDraftPayload();
-  if (draft.minutes < 0.2) return;
+  // Periodic autosave still waits for a meaningful slice; forced quit flush
+  // always keeps the open round so relaunch can resume.
+  if (!force && draft.minutes < 0.2) return;
 
   lastDraftSaveAt = now;
   window.countdownApi.saveDraft(draft);
 }
 
+function sessionHasUserContent(draft) {
+  if (!isBlankNote(draft?.note)) return true;
+  if (String(draft?.details || "").trim()) return true;
+  return Array.isArray(draft?.attachments) && draft.attachments.length > 0;
+}
+
 async function saveCurrentSession() {
   const draft = buildDraftPayload();
-  if (draft.minutes < 0.2) {
-    await window.countdownApi?.clearDraft?.();
+  // Do not commit tiny blank「未命名」into history — keep as draft / discard.
+  if (draft.minutes < 0.2 || (!sessionHasUserContent(draft) && draft.minutes < 1)) {
+    if (draft.minutes >= 0.2 && draft.startedAt) {
+      await window.countdownApi?.saveDraft?.(draft);
+    } else {
+      await window.countdownApi?.clearDraft?.();
+    }
     return;
   }
 
@@ -467,8 +486,14 @@ function renderTickButton() {
 
 noteInput.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
-  if (event.ctrlKey || event.metaKey || event.shiftKey) {
-    // Title stays one line; jump to detailed note when it is visible.
+  // Ctrl/Alt/Cmd+Enter → next round (same as plain Enter).
+  if (event.ctrlKey || event.altKey || event.metaKey) {
+    event.preventDefault();
+    resetCountdown();
+    return;
+  }
+  if (event.shiftKey) {
+    // Shift+Enter → jump to detailed note when visible.
     event.preventDefault();
     if ((noteInput.value || "").trim()) {
       syncDetailsVisibility();
@@ -477,6 +502,13 @@ noteInput.addEventListener("keydown", (event) => {
     }
     return;
   }
+  event.preventDefault();
+  resetCountdown();
+});
+
+detailsInput?.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  if (!(event.ctrlKey || event.altKey || event.metaKey)) return;
   event.preventDefault();
   resetCountdown();
 });
@@ -588,13 +620,9 @@ if (window.countdownApi?.onFlushDraft) {
   });
 }
 
-/** Called by main process on quit: persist current round before exit. */
+/** Called by main process on quit: keep the open round as a resumable draft. */
 window.__ticknoteFlushForQuit = async function flushForQuit() {
-  try {
-    await saveCurrentSession();
-  } catch {
-    persistDraft(true);
-  }
+  persistDraft(true);
 };
 
 if (window.countdownApi?.onTickSoundChange) {
@@ -658,10 +686,69 @@ if (noteInput) {
   noteInput.addEventListener("contextmenu", blockContextMenu, true);
 }
 
+function isBlankNote(note) {
+  const v = String(note || "").trim();
+  if (!v) return true;
+  return v === t("common.unnamed") || v === "未命名" || v === "Untitled";
+}
+
+const DRAFT_RESUME_MAX_MS = 12 * 60 * 60 * 1000;
+
+async function restoreDraftIfAny() {
+  if (!window.countdownApi?.getDraft) return false;
+  let draft = null;
+  try {
+    draft = await window.countdownApi.getDraft();
+  } catch {
+    return false;
+  }
+  if (!draft || typeof draft !== "object" || !draft.startedAt) return false;
+  const start = new Date(draft.startedAt);
+  if (Number.isNaN(start.getTime())) return false;
+
+  const elapsed = Math.max(0, Date.now() - start.getTime());
+  // Main already settles ancient drafts; belt-and-suspenders here so the
+  // widget never opens on tens of thousands of rounds.
+  if (elapsed > DRAFT_RESUME_MAX_MS) {
+    try {
+      await window.countdownApi?.clearDraft?.();
+    } catch {
+      // ignore
+    }
+    return false;
+  }
+
+  sessionStartedAt = start;
+  activeElapsedMs = elapsed;
+  // Align to wall clock so offline minutes don't replay tick beeps.
+  completedLoops = Math.floor(activeElapsedMs / DURATION_MS);
+  lastDisplaySec = -1;
+  lastCompletedLoops = -1;
+  zeroHoldUntil = 0;
+  lastDraftSaveAt = 0;
+
+  noteInput.value = isBlankNote(draft.note) ? "" : String(draft.note || "");
+  if (detailsInput) detailsInput.value = String(draft.details || "");
+  draftAttachments = Array.isArray(draft.attachments)
+    ? [...draft.attachments]
+    : [];
+
+  syncDetailsVisibility();
+  await renderAttachRow();
+  syncWidgetHeight();
+  renderLoopCount(completedLoops);
+  return true;
+}
+
 renderLoopCount(0);
 syncDetailsVisibility();
 syncWidgetHeight();
-requestAnimationFrame(() => {
-  syncWidgetHeight();
-  requestAnimationFrame(update);
-});
+
+restoreDraftIfAny()
+  .catch(() => {})
+  .finally(() => {
+    requestAnimationFrame(() => {
+      syncWidgetHeight();
+      requestAnimationFrame(update);
+    });
+  });
