@@ -188,6 +188,22 @@
         <label class="detail-label" for="detailNoteInput" data-i18n="app.detail_note">Title</label>
         <input id="detailNoteInput" class="detail-input" type="text" maxlength="500" />
 
+        <div class="detail-tags-block">
+          <span class="detail-label" data-i18n="app.detail_tags">Tags</span>
+          <div id="detailTagRow" class="tag-row"></div>
+          <input
+            id="detailTagInput"
+            class="detail-input"
+            type="text"
+            maxlength="80"
+            data-i18n-placeholder="app.detail_tags_ph"
+            placeholder="#tag or #parent/child"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <div id="detailTagSuggest" class="tag-suggest hidden" role="listbox"></div>
+        </div>
+
         <div class="detail-grid">
           <label>
             <span class="detail-label" data-i18n="app.detail_started">Started</span>
@@ -252,9 +268,10 @@
       </aside>
     </div>
 
-    <script src="/i18n.js?v=20261215s"></script>
-    <script src="/common.js?v=20261215s"></script>
-    <script src="/app.js?v=20261215s"></script>
-    <script src="/theme.js?v=20261215s"></script>
+    <script src="/i18n.js?v=20261215t"></script>
+    <script src="/tag-utils.js?v=20261215t"></script>
+    <script src="/common.js?v=20261215t"></script>
+    <script src="/app.js?v=20261215t"></script>
+    <script src="/theme.js?v=20261215t"></script>
   </body>
 </html>

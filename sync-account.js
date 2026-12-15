@@ -118,6 +118,12 @@ function createAccountClient(getState) {
     me() {
       return api("GET", "/api/me");
     },
+    getTagsCatalog() {
+      return api("GET", "/api/tags/catalog");
+    },
+    putTagsCatalog(catalog) {
+      return api("PUT", "/api/tags/catalog", { body: { catalog } });
+    },
     push(sessions) {
       return api("POST", "/api/sync/push", { body: { sessions } });
     },
@@ -263,6 +269,11 @@ function mergeLiveSessionPair(local, remote) {
     isPrivate: Object.prototype.hasOwnProperty.call(primary, "isPrivate")
       ? Boolean(primary.isPrivate)
       : Boolean(secondary.isPrivate),
+    tags: Array.isArray(primary.tags)
+      ? primary.tags
+      : Array.isArray(secondary.tags)
+        ? secondary.tags
+        : [],
   };
 }
 
@@ -290,6 +301,7 @@ function mergeSessions(localSessions, remoteSessions) {
           note: remote.note || local?.note || "",
           details: "",
           attachments: [],
+          tags: [],
           rounds: 0,
           minutes: 0,
           device: remote.device || local?.device || "",
@@ -313,6 +325,7 @@ function mergeSessions(localSessions, remoteSessions) {
         note: remote.note,
         details: remote.details != null ? remote.details : "",
         attachments: Array.isArray(remote.attachments) ? remote.attachments : [],
+        tags: Array.isArray(remote.tags) ? remote.tags : [],
         rounds: remote.rounds,
         minutes: remote.minutes,
         device: remote.device || "",

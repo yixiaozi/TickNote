@@ -43,6 +43,12 @@ contextBridge.exposeInMainWorld("countdownApi", {
   clearDraft() {
     return ipcRenderer.invoke("sessions:clear-draft");
   },
+  getTagsCatalog() {
+    return ipcRenderer.invoke("tags:catalog-get");
+  },
+  suggestTags(query) {
+    return ipcRenderer.invoke("tags:suggest", query);
+  },
   saveAttachmentBuffer(payload) {
     return ipcRenderer.invoke("attachments:from-buffer", payload);
   },

@@ -55,4 +55,13 @@ contextBridge.exposeInMainWorld("statsApi", {
   openAttachment(sha256, name) {
     return ipcRenderer.invoke("attachments:open", sha256, name);
   },
+  getTagsCatalog() {
+    return ipcRenderer.invoke("tags:catalog-get");
+  },
+  setTagsCatalog(catalog) {
+    return ipcRenderer.invoke("tags:catalog-set", { catalog });
+  },
+  suggestTags(query) {
+    return ipcRenderer.invoke("tags:suggest", query);
+  },
 });

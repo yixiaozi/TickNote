@@ -166,17 +166,26 @@ function createMcpHandler({
           rows = rows.filter((s) => String(s.note || "").toLowerCase().includes(q));
         }
         return jsonResult(
-          rows.slice(0, limit).map((s) => ({
-            id: s.id,
-            note: s.note,
-            details: s.details || "",
-            minutes: s.minutes,
-            rounds: s.rounds,
-            device: s.device,
-            startedAt: s.started_at,
-            endedAt: s.ended_at,
-            isPrivate: Boolean(s.is_private),
-          }))
+          rows.slice(0, limit).map((s) => {
+            let tags = [];
+            try {
+              tags = JSON.parse(s.tags_json || "[]");
+            } catch {
+              tags = [];
+            }
+            return {
+              id: s.id,
+              note: s.note,
+              details: s.details || "",
+              tags: Array.isArray(tags) ? tags : [],
+              minutes: s.minutes,
+              rounds: s.rounds,
+              device: s.device,
+              startedAt: s.started_at,
+              endedAt: s.ended_at,
+              isPrivate: Boolean(s.is_private),
+            };
+          })
         );
       }
       case "ticknote_search_notes": {
@@ -191,19 +200,36 @@ function createMcpHandler({
             : listSessionsForUser(user.id).filter((s) => !s.is_private);
         const rows = base
           .filter((s) => {
-            const hay = `${s.note || ""} ${s.details || ""}`.toLowerCase();
+            let tags = [];
+            try {
+              tags = JSON.parse(s.tags_json || "[]");
+            } catch {
+              tags = [];
+            }
+            const hay = `${s.note || ""} ${s.details || ""} ${(
+              Array.isArray(tags) ? tags : []
+            ).join(" ")}`.toLowerCase();
             return hay.includes(q);
           })
           .slice(0, limit)
-          .map((s) => ({
-            id: s.id,
-            note: s.note,
-            details: s.details || "",
-            minutes: s.minutes,
-            endedAt: s.ended_at || s.started_at,
-            device: s.device,
-            isPrivate: Boolean(s.is_private),
-          }));
+          .map((s) => {
+            let tags = [];
+            try {
+              tags = JSON.parse(s.tags_json || "[]");
+            } catch {
+              tags = [];
+            }
+            return {
+              id: s.id,
+              note: s.note,
+              details: s.details || "",
+              tags: Array.isArray(tags) ? tags : [],
+              minutes: s.minutes,
+              endedAt: s.ended_at || s.started_at,
+              device: s.device,
+              isPrivate: Boolean(s.is_private),
+            };
+          });
         return jsonResult({ query: q, count: rows.length, sessions: rows });
       }
       case "ticknote_public_profile": {

@@ -7,6 +7,15 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { db, DATA_DIR } = require("./db");
 const { createMcpHandler, newMcpToken } = require("./mcp");
+const {
+  normalizeTagList,
+  normalizeCatalog,
+  catalogPaths,
+  catalogPathRewrites,
+  rewriteTagList,
+  ensureCatalogPaths,
+  extractTagsFromNote,
+} = require("../public/tag-utils");
 
 const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const DETAILS_MAX_CHARS = 50_000;
@@ -124,10 +133,19 @@ function sensitiveWordsFromUser(row) {
   return parseSensitiveWords(row?.sensitive_words);
 }
 
+function tagsCatalogFromUser(row) {
+  try {
+    return normalizeCatalog(JSON.parse(row?.tags_catalog_json || "[]"));
+  } catch {
+    return [];
+  }
+}
+
 function userOwnerFields(row) {
   return {
     ...userPublicFields(row),
     sensitiveWords: sensitiveWordsFromUser(row),
+    tagsCatalog: tagsCatalogFromUser(row),
   };
 }
 
@@ -151,7 +169,7 @@ function userPublicFields(row) {
 function getUserById(id) {
   return db
     .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at, mcp_token, sensitive_words, show_public_devices
+      `SELECT id, username, display_name, bio, is_public, public_title, created_at, mcp_token, sensitive_words, show_public_devices, tags_catalog_json
        FROM users WHERE id = ?`
     )
     .get(id);
@@ -160,7 +178,7 @@ function getUserById(id) {
 function getUserByUsername(username) {
   return db
     .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at, password_hash, mcp_token, sensitive_words, show_public_devices
+      `SELECT id, username, display_name, bio, is_public, public_title, created_at, password_hash, mcp_token, sensitive_words, show_public_devices, tags_catalog_json
        FROM users WHERE username = ? COLLATE NOCASE`
     )
     .get(username);
@@ -170,7 +188,7 @@ function getUserByMcpToken(token) {
   if (!token) return null;
   return db
     .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at, mcp_token, sensitive_words, show_public_devices
+      `SELECT id, username, display_name, bio, is_public, public_title, created_at, mcp_token, sensitive_words, show_public_devices, tags_catalog_json
        FROM users WHERE mcp_token = ?`
     )
     .get(token);
@@ -288,11 +306,25 @@ function normalizeSession(raw, fallbackUpdatedAt) {
   const isPrivate = Boolean(
     raw.isPrivate ?? raw.is_private ?? raw.private ?? false
   );
+  let tagsRaw = raw.tags;
+  if (tagsRaw == null && raw.tags_json != null) {
+    try {
+      tagsRaw = JSON.parse(raw.tags_json || "[]");
+    } catch {
+      tagsRaw = [];
+    }
+  }
+  // Strip leftover #tags from note if client forgot; merge into tags.
+  const extracted = extractTagsFromNote(
+    String(raw.note || "").trim(),
+    tagsRaw
+  );
   return {
     id,
-    note: String(raw.note || "").trim() || "未命名",
+    note: extracted.note || "未命名",
     details: String(raw.details || "").slice(0, DETAILS_MAX_CHARS),
     attachments_json: JSON.stringify(attachments),
+    tags_json: JSON.stringify(normalizeTagList(extracted.tags)),
     rounds: Math.max(0, Number(raw.rounds) || 0),
     minutes: Math.max(0, Number(raw.minutes) || 0),
     device: String(raw.device || "").trim(),
@@ -311,11 +343,18 @@ function rowToSession(row) {
   } catch {
     attachments = [];
   }
+  let tags = [];
+  try {
+    tags = normalizeTagList(JSON.parse(row.tags_json || "[]"));
+  } catch {
+    tags = [];
+  }
   return {
     id: row.id,
     note: row.note,
     details: row.details || "",
     attachments,
+    tags,
     rounds: row.rounds,
     minutes: row.minutes,
     device: row.device,
@@ -353,11 +392,15 @@ function maskSessionForPublic(session, words, { showDevices = true } = {}) {
         name: maskSensitiveText(att.name || "file", words),
       }))
     : [];
+  const tags = normalizeTagList(session.tags).map((tag) =>
+    maskSensitiveText(tag, words)
+  );
   return {
     ...session,
     note: maskSensitiveText(session.note, words),
     details: maskSensitiveText(session.details, words),
     attachments,
+    tags,
     device: showDevices ? session.device || "" : "",
     isPrivate: false,
   };
@@ -647,6 +690,66 @@ app.put("/api/settings", authRequired, (req, res) => {
   res.json(userOwnerFields(user));
 });
 
+function rewriteUserSessionTags(userId, rewrites) {
+  if (!rewrites.length) return 0;
+  const rows = db
+    .prepare(
+      `SELECT id, tags_json, updated_at FROM sessions WHERE user_id = ? AND deleted = 0`
+    )
+    .all(userId);
+  const stamp = nowIso();
+  const update = db.prepare(
+    `UPDATE sessions SET tags_json = ?, updated_at = ? WHERE user_id = ? AND id = ?`
+  );
+  let changed = 0;
+  const tx = db.transaction(() => {
+    for (const row of rows) {
+      let tags = [];
+      try {
+        tags = JSON.parse(row.tags_json || "[]");
+      } catch {
+        tags = [];
+      }
+      const next = rewriteTagList(tags, rewrites);
+      if (JSON.stringify(normalizeTagList(tags)) === JSON.stringify(next)) {
+        continue;
+      }
+      update.run(JSON.stringify(next), stamp, userId, row.id);
+      changed += 1;
+    }
+  });
+  tx();
+  return changed;
+}
+
+app.get("/api/tags/catalog", authRequired, (req, res) => {
+  const user = getUserById(req.user.id) || req.user;
+  const catalog = tagsCatalogFromUser(user);
+  res.json({
+    catalog,
+    paths: catalogPaths(catalog),
+  });
+});
+
+app.put("/api/tags/catalog", authRequired, (req, res) => {
+  const user = getUserById(req.user.id) || req.user;
+  const before = tagsCatalogFromUser(user);
+  const after = normalizeCatalog(req.body?.catalog ?? req.body?.tagsCatalog);
+  const rewrites = catalogPathRewrites(before, after);
+  db.prepare(`UPDATE users SET tags_catalog_json = ? WHERE id = ?`).run(
+    JSON.stringify(after),
+    req.user.id
+  );
+  const sessionsUpdated = rewriteUserSessionTags(req.user.id, rewrites);
+  res.json({
+    ok: true,
+    catalog: after,
+    paths: catalogPaths(after),
+    rewrites,
+    sessionsUpdated,
+  });
+});
+
 app.post("/api/mcp/token", authRequired, (req, res) => {
   const action = String(req.body?.action || "rotate");
   if (action === "revoke") {
@@ -714,16 +817,17 @@ app.post("/api/sync/push", authRequired, (req, res) => {
   const stamp = nowIso();
   const upsert = db.prepare(`
     INSERT INTO sessions (
-      id, user_id, note, details, attachments_json, rounds, minutes, device,
+      id, user_id, note, details, attachments_json, tags_json, rounds, minutes, device,
       started_at, ended_at, updated_at, deleted, is_private
     ) VALUES (
-      @id, @user_id, @note, @details, @attachments_json, @rounds, @minutes, @device,
+      @id, @user_id, @note, @details, @attachments_json, @tags_json, @rounds, @minutes, @device,
       @started_at, @ended_at, @updated_at, @deleted, @is_private
     )
     ON CONFLICT(user_id, id) DO UPDATE SET
       note = excluded.note,
       details = excluded.details,
       attachments_json = excluded.attachments_json,
+      tags_json = excluded.tags_json,
       rounds = excluded.rounds,
       minutes = excluded.minutes,
       device = excluded.device,
@@ -737,11 +841,27 @@ app.post("/api/sync/push", authRequired, (req, res) => {
 
   const tx = db.transaction((list) => {
     let accepted = 0;
+    const allTags = [];
     for (const raw of list) {
       const session = normalizeSession(raw, stamp);
       if (!session) continue;
       const result = upsert.run({ ...session, user_id: req.user.id });
       if (result.changes > 0) accepted += 1;
+      try {
+        allTags.push(...JSON.parse(session.tags_json || "[]"));
+      } catch {
+        /* ignore */
+      }
+    }
+    if (allTags.length) {
+      const current = tagsCatalogFromUser(req.user);
+      const next = ensureCatalogPaths(current, allTags);
+      if (JSON.stringify(current) !== JSON.stringify(next)) {
+        db.prepare(`UPDATE users SET tags_catalog_json = ? WHERE id = ?`).run(
+          JSON.stringify(next),
+          req.user.id
+        );
+      }
     }
     return accepted;
   });

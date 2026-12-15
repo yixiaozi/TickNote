@@ -93,6 +93,16 @@
             class="settings-tab"
             role="tab"
             aria-selected="false"
+            data-tab="tags"
+            data-i18n="settings.tab_tags"
+          >
+            Tags
+          </button>
+          <button
+            type="button"
+            class="settings-tab"
+            role="tab"
+            aria-selected="false"
             data-tab="mcp"
             data-i18n="settings.tab_mcp"
           >
@@ -207,6 +217,27 @@
           </p>
         </section>
 
+        <section class="settings-panel" data-panel="tags" role="tabpanel" hidden>
+          <h2 data-i18n="settings.tags_section">Tag hierarchy</h2>
+          <p class="hint" data-i18n="settings.tags_hint">
+            Nest tags by choosing a parent. Renames rewrite matching session paths.
+          </p>
+          <div class="tags-manager-add">
+            <input
+              id="tagsNewName"
+              type="text"
+              maxlength="40"
+              data-i18n-placeholder="settings.tags_new_ph"
+              placeholder="New tag"
+            />
+            <button id="tagsAddBtn" type="button" class="soft" data-i18n="settings.tags_add">
+              Add
+            </button>
+          </div>
+          <div id="tagsManagerList" class="tags-manager-list"></div>
+          <p id="tagsSaveStatus" class="hint"></p>
+        </section>
+
         <section class="settings-panel" data-panel="mcp" role="tabpanel" hidden>
           <h2 data-i18n="settings.mcp_section">MCP access</h2>
           <p class="hint">
@@ -276,9 +307,10 @@
       </form>
     </main>
 
-    <script src="/i18n.js?v=20261215s"></script>
-    <script src="/common.js?v=20261215s"></script>
-    <script src="/settings.js"></script>
-    <script src="/theme.js?v=20261215s"></script>
+    <script src="/i18n.js?v=20261215t"></script>
+    <script src="/tag-utils.js?v=20261215t"></script>
+    <script src="/common.js?v=20261215t"></script>
+    <script src="/settings.js?v=20261215t"></script>
+    <script src="/theme.js?v=20261215t"></script>
   </body>
 </html>

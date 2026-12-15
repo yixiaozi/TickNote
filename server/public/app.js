@@ -27,6 +27,10 @@ const detailFileInput = document.getElementById("detailFileInput");
 const detailSaveBtn = document.getElementById("detailSaveBtn");
 const detailSaveStatus = document.getElementById("detailSaveStatus");
 const detailPanel = document.querySelector(".detail-panel");
+const detailTagRow = document.getElementById("detailTagRow");
+const detailTagInput = document.getElementById("detailTagInput");
+const detailTagSuggest = document.getElementById("detailTagSuggest");
+const Tags = window.TickNoteTags || {};
 
 wireLogout(logoutBtn);
 
@@ -51,9 +55,95 @@ let selectedDay = null;
 /** @type {string | null} */
 let detailSessionId = null;
 let detailAttachments = [];
+/** @type {string[]} */
+let detailTags = [];
+/** @type {string[]} */
+let catalogPathsCache = [];
 let detailPersistTimer = null;
 let detailPersisting = false;
 let searchQuery = "";
+
+function renderWebDetailTags() {
+  if (!detailTagRow) return;
+  detailTags = Tags.normalizeTagList
+    ? Tags.normalizeTagList(detailTags)
+    : detailTags;
+  if (!detailTags.length) {
+    detailTagRow.innerHTML = `<span class="muted">${escapeHtml(
+      t("app.detail_tags_empty")
+    )}</span>`;
+    return;
+  }
+  detailTagRow.innerHTML = detailTags
+    .map(
+      (tag) =>
+        `<span class="tag-chip"><span class="tag-chip-text">#${escapeHtml(
+          tag
+        )}</span><button type="button" class="tag-chip-x" data-remove-tag="${escapeHtml(
+          tag
+        )}">×</button></span>`
+    )
+    .join("");
+}
+
+function hideWebTagSuggest() {
+  if (!detailTagSuggest) return;
+  detailTagSuggest.classList.add("hidden");
+  detailTagSuggest.innerHTML = "";
+}
+
+async function ensureCatalogPathsCache() {
+  if (catalogPathsCache.length) return catalogPathsCache;
+  try {
+    const data = await api("/api/tags/catalog");
+    catalogPathsCache = Array.isArray(data.paths) ? data.paths : [];
+  } catch {
+    catalogPathsCache = [];
+  }
+  return catalogPathsCache;
+}
+
+async function refreshWebTagSuggest() {
+  const raw = String(detailTagInput?.value || "").trim().replace(/^#+/, "");
+  if (!raw) {
+    hideWebTagSuggest();
+    return;
+  }
+  const paths = await ensureCatalogPathsCache();
+  let items = Tags.suggestTags ? Tags.suggestTags(paths, raw, 8) : [];
+  const typed = Tags.normalizeTagPath ? Tags.normalizeTagPath(raw) : raw;
+  if (typed && !items.includes(typed)) items = [typed, ...items].slice(0, 8);
+  if (!items.length) {
+    hideWebTagSuggest();
+    return;
+  }
+  detailTagSuggest.classList.remove("hidden");
+  detailTagSuggest.innerHTML = items
+    .map(
+      (path) =>
+        `<button type="button" class="tag-suggest-item" data-tag="${escapeHtml(
+          path
+        )}">#${escapeHtml(path)}</button>`
+    )
+    .join("");
+}
+
+function commitWebTagInput() {
+  const raw = String(detailTagInput?.value || "").trim();
+  if (!raw) return;
+  const extracted = Tags.extractTagsFromNote
+    ? Tags.extractTagsFromNote(raw.startsWith("#") ? raw : `#${raw}`, detailTags)
+    : {
+        tags: Tags.normalizeTagList
+          ? Tags.normalizeTagList([...detailTags, raw.replace(/^#+/, "")])
+          : [...detailTags, raw.replace(/^#+/, "")],
+      };
+  detailTags = extracted.tags;
+  if (detailTagInput) detailTagInput.value = "";
+  hideWebTagSuggest();
+  renderWebDetailTags();
+  schedulePersistDetail(200);
+}
 
 function toLocalInput(iso) {
   if (!iso) return "";
@@ -453,6 +543,19 @@ async function openDetail(sessionId) {
   }
   if (detailNoteInput) detailNoteInput.value = session.note || "";
   if (detailBodyInput) detailBodyInput.value = session.details || "";
+  detailTags = Tags.normalizeTagList
+    ? Tags.normalizeTagList(session.tags)
+    : Array.isArray(session.tags)
+      ? [...session.tags]
+      : [];
+  if (Tags.extractTagsFromNote && detailNoteInput) {
+    const extracted = Tags.extractTagsFromNote(detailNoteInput.value, detailTags);
+    detailTags = extracted.tags;
+    detailNoteInput.value = extracted.note;
+  }
+  renderWebDetailTags();
+  hideWebTagSuggest();
+  ensureCatalogPathsCache().catch(() => {});
   if (detailStartedInput) detailStartedInput.value = toLocalInput(session.startedAt);
   if (detailEndedInput) {
     detailEndedInput.value = toLocalInput(session.endedAt || session.startedAt);
@@ -477,9 +580,19 @@ function buildDetailPayload(current) {
   const minutes = Number.isFinite(minutesRaw)
     ? Math.max(0, Math.round(minutesRaw))
     : current.minutes;
+  let note = (detailNoteInput?.value || "").trim() || t("common.unnamed");
+  if (Tags.extractTagsFromNote) {
+    const extracted = Tags.extractTagsFromNote(note, detailTags);
+    note = extracted.note || t("common.unnamed");
+    detailTags = extracted.tags;
+    if (detailNoteInput) {
+      detailNoteInput.value = note === t("common.unnamed") ? "" : note;
+    }
+    renderWebDetailTags();
+  }
   return {
     ...current,
-    note: (detailNoteInput?.value || "").trim() || t("common.unnamed"),
+    note,
     details: detailBodyInput?.value || "",
     device: (detailDeviceInput?.value || "").trim(),
     startedAt,
@@ -487,6 +600,7 @@ function buildDetailPayload(current) {
     minutes,
     isPrivate: Boolean(detailPrivateInput?.checked),
     attachments: detailAttachments,
+    tags: Tags.normalizeTagList ? Tags.normalizeTagList(detailTags) : detailTags,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -803,6 +917,37 @@ document.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("ticknote:localechange", rerenderCached);
+
+detailTagRow?.addEventListener("click", (event) => {
+  const btn = event.target.closest?.("[data-remove-tag]");
+  if (!btn) return;
+  const tag = btn.getAttribute("data-remove-tag");
+  detailTags = detailTags.filter((t) => t !== tag);
+  renderWebDetailTags();
+  schedulePersistDetail(200);
+});
+
+detailTagInput?.addEventListener("input", () => {
+  refreshWebTagSuggest().catch(() => {});
+});
+
+detailTagInput?.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === "," || event.key === " ") {
+    if (String(detailTagInput.value || "").trim()) {
+      event.preventDefault();
+      commitWebTagInput();
+    }
+  } else if (event.key === "Escape") {
+    hideWebTagSuggest();
+  }
+});
+
+detailTagSuggest?.addEventListener("click", (event) => {
+  const btn = event.target.closest?.("[data-tag]");
+  if (!btn) return;
+  if (detailTagInput) detailTagInput.value = btn.getAttribute("data-tag") || "";
+  commitWebTagInput();
+});
 
 loadDashboard().catch((err) => {
   welcome.textContent = err.message;

@@ -76,14 +76,16 @@
           class="note-input"
           rows="1"
           maxlength="2000"
-          placeholder="What are you doing… (e.g. 6m eat|sleep)"
+          placeholder="What are you doing… #tag or #parent/child"
           spellcheck="false"
           oncontextmenu="return false"
-          title="Enter / Ctrl+Enter / Alt+Enter ends this round; Shift+Enter opens details"
+          title="Enter / Ctrl+Enter / Alt+Enter ends this round; Shift+Enter opens details. Use #tag to add tags."
           data-i18n-placeholder="main.note_placeholder"
           data-i18n-title="main.note_title"
         ></textarea>
       </div>
+      <div id="tagRow" class="tag-row hidden"></div>
+      <div id="tagSuggest" class="tag-suggest hidden" role="listbox"></div>
       <div id="detailsWrap" class="details-wrap hidden">
         <textarea
           id="detailsInput"
@@ -101,6 +103,7 @@
       <div id="flash" class="flash" aria-hidden="true"></div>
     </div>
     <script src="i18n.js"></script>
+    <script src="tag-utils.js"></script>
     <script src="renderer.js"></script>
   </body>
 </html>

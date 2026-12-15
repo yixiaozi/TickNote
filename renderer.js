@@ -12,8 +12,11 @@ const noteInput = document.getElementById("noteInput");
 const detailsInput = document.getElementById("detailsInput");
 const detailsWrap = document.getElementById("detailsWrap");
 const attachRow = document.getElementById("attachRow");
+const tagRow = document.getElementById("tagRow");
+const tagSuggest = document.getElementById("tagSuggest");
 const statsBtn = document.getElementById("statsBtn");
 const tickBtn = document.getElementById("tickBtn");
+const Tags = window.TickNoteTags || {};
 
 ringEl.style.strokeDasharray = String(CIRCUMFERENCE);
 
@@ -31,6 +34,10 @@ let resetting = false;
 let lastDraftSaveAt = 0;
 /** @type {Array<{id:string,name:string,mime:string,size:number,sha256:string,createdAt:string}>} */
 let draftAttachments = [];
+/** @type {string[]} */
+let draftTags = [];
+let tagSuggestItems = [];
+let tagSuggestIndex = -1;
 
 function applyLocale(locale) {
   setLocale(locale || "en");
@@ -126,6 +133,150 @@ function currentMinutes() {
   return Math.round((activeElapsedMs / 60_000) * 10) / 10;
 }
 
+function normalizeDraftTags(list) {
+  return Tags.normalizeTagList
+    ? Tags.normalizeTagList(list)
+    : (Array.isArray(list) ? list : []).map(String).filter(Boolean);
+}
+
+function renderTagRow() {
+  if (!tagRow) return;
+  const tags = normalizeDraftTags(draftTags);
+  draftTags = tags;
+  if (!tags.length) {
+    tagRow.classList.add("hidden");
+    tagRow.innerHTML = "";
+    syncWidgetHeight();
+    return;
+  }
+  tagRow.classList.remove("hidden");
+  tagRow.innerHTML = tags
+    .map(
+      (tag) =>
+        `<span class="tag-chip" data-tag="${escapeAttr(tag)}"><span class="tag-chip-text">#${escapeHtml(
+          tag
+        )}</span><button type="button" class="tag-chip-x" data-remove-tag="${escapeAttr(
+          tag
+        )}" aria-label="Remove">×</button></span>`
+    )
+    .join("");
+  syncWidgetHeight();
+}
+
+function escapeHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function escapeAttr(s) {
+  return escapeHtml(s).replace(/'/g, "&#39;");
+}
+
+function hideTagSuggest() {
+  if (!tagSuggest) return;
+  tagSuggest.classList.add("hidden");
+  tagSuggest.innerHTML = "";
+  tagSuggestItems = [];
+  tagSuggestIndex = -1;
+}
+
+function renderTagSuggest(items) {
+  if (!tagSuggest) return;
+  tagSuggestItems = items || [];
+  tagSuggestIndex = tagSuggestItems.length ? 0 : -1;
+  if (!tagSuggestItems.length) {
+    hideTagSuggest();
+    return;
+  }
+  tagSuggest.classList.remove("hidden");
+  tagSuggest.innerHTML = tagSuggestItems
+    .map(
+      (path, i) =>
+        `<button type="button" class="tag-suggest-item${
+          i === tagSuggestIndex ? " is-active" : ""
+        }" data-tag="${escapeAttr(path)}" role="option">#${escapeHtml(
+          path
+        )}</button>`
+    )
+    .join("");
+}
+
+function activeHashtagQuery() {
+  const value = noteInput?.value || "";
+  const start = noteInput?.selectionStart ?? value.length;
+  const before = value.slice(0, start);
+  const match = before.match(/(^|[\s，,、；;])#([^\s#]*)$/);
+  if (!match) return null;
+  return { query: match[2] || "", full: match[0], lead: match[1] || "" };
+}
+
+async function refreshTagSuggest() {
+  const ctx = activeHashtagQuery();
+  if (!ctx) {
+    hideTagSuggest();
+    return;
+  }
+  let items = [];
+  try {
+    if (window.countdownApi?.suggestTags) {
+      items = await window.countdownApi.suggestTags(ctx.query);
+    } else if (Tags.suggestTags) {
+      items = Tags.suggestTags([], ctx.query, 8);
+    }
+  } catch {
+    items = [];
+  }
+  // Always offer the typed path itself when non-empty
+  const typed = Tags.normalizeTagPath
+    ? Tags.normalizeTagPath(ctx.query)
+    : String(ctx.query || "").trim();
+  if (typed && !items.includes(typed)) items = [typed, ...items].slice(0, 8);
+  renderTagSuggest(items);
+}
+
+function applySuggestedTag(path) {
+  const ctx = activeHashtagQuery();
+  if (!noteInput) return;
+  const norm = Tags.normalizeTagPath
+    ? Tags.normalizeTagPath(path)
+    : String(path || "").trim();
+  if (!norm) return;
+  if (ctx) {
+    const start = noteInput.selectionStart ?? noteInput.value.length;
+    const before = noteInput.value.slice(0, start);
+    const after = noteInput.value.slice(start);
+    const replaced = before.replace(/(^|[\s，,、；;])#[^\s#]*$/, `$1`);
+    noteInput.value = `${replaced}${after}`.replace(/[ \t]{2,}/g, " ");
+  }
+  draftTags = normalizeDraftTags([...draftTags, norm]);
+  renderTagRow();
+  hideTagSuggest();
+  persistDraft();
+  noteInput.focus();
+}
+
+function harvestTagsFromNoteInput() {
+  if (!Tags.extractTagsFromNote) {
+    return {
+      note: (noteInput?.value || "").trim(),
+      tags: normalizeDraftTags(draftTags),
+    };
+  }
+  const extracted = Tags.extractTagsFromNote(
+    noteInput?.value || "",
+    draftTags
+  );
+  draftTags = normalizeDraftTags(extracted.tags);
+  if (noteInput && noteInput.value !== extracted.note) {
+    noteInput.value = extracted.note;
+  }
+  renderTagRow();
+  return extracted;
+}
+
 function buildDraftPayload() {
   const endedAt = new Date();
   // Duration always follows wall-clock start/end (source of truth).
@@ -134,10 +285,12 @@ function buildDraftPayload() {
     Math.round(((endedAt.getTime() - sessionStartedAt.getTime()) / 60_000) * 10) /
       10
   );
+  const extracted = harvestTagsFromNoteInput();
   return {
-    note: noteInput.value.trim() || t("common.unnamed"),
+    note: extracted.note || t("common.unnamed"),
     details: (detailsInput?.value || "").trim(),
     attachments: draftAttachments,
+    tags: extracted.tags,
     rounds: completedLoops,
     minutes,
     startedAt: sessionStartedAt.toISOString(),
@@ -342,6 +495,7 @@ function persistDraft(force = false) {
 function sessionHasUserContent(draft) {
   if (!isBlankNote(draft?.note)) return true;
   if (String(draft?.details || "").trim()) return true;
+  if (Array.isArray(draft?.tags) && draft.tags.length > 0) return true;
   return Array.isArray(draft?.attachments) && draft.attachments.length > 0;
 }
 
@@ -382,6 +536,9 @@ async function beginFreshCountdown({ saveFirst = true, beepCue = true } = {}) {
     noteInput.value = "";
     if (detailsInput) detailsInput.value = "";
     draftAttachments = [];
+    draftTags = [];
+    renderTagRow();
+    hideTagSuggest();
     syncDetailsVisibility();
     await renderAttachRow();
     syncWidgetHeight();
@@ -484,7 +641,52 @@ function renderTickButton() {
   tickBtn.setAttribute("aria-label", t("main.tick_toggle"));
 }
 
+tagRow?.addEventListener("click", (event) => {
+  const btn = event.target.closest?.("[data-remove-tag]");
+  if (!btn) return;
+  const tag = btn.getAttribute("data-remove-tag");
+  draftTags = normalizeDraftTags(draftTags.filter((t) => t !== tag));
+  renderTagRow();
+  persistDraft();
+});
+
+tagSuggest?.addEventListener("click", (event) => {
+  const btn = event.target.closest?.("[data-tag]");
+  if (!btn) return;
+  applySuggestedTag(btn.getAttribute("data-tag"));
+});
+
 noteInput.addEventListener("keydown", (event) => {
+  if (tagSuggest && !tagSuggest.classList.contains("hidden")) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      tagSuggestIndex = Math.min(
+        tagSuggestItems.length - 1,
+        tagSuggestIndex + 1
+      );
+      renderTagSuggest(tagSuggestItems);
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      tagSuggestIndex = Math.max(0, tagSuggestIndex - 1);
+      renderTagSuggest(tagSuggestItems);
+      return;
+    }
+    if (
+      (event.key === "Enter" || event.key === "Tab") &&
+      tagSuggestIndex >= 0 &&
+      tagSuggestItems[tagSuggestIndex]
+    ) {
+      event.preventDefault();
+      applySuggestedTag(tagSuggestItems[tagSuggestIndex]);
+      return;
+    }
+    if (event.key === "Escape") {
+      hideTagSuggest();
+      return;
+    }
+  }
   if (event.key !== "Enter") return;
   // Ctrl/Alt/Cmd+Enter → next round (same as plain Enter).
   if (event.ctrlKey || event.altKey || event.metaKey) {
@@ -527,6 +729,7 @@ tickBtn?.addEventListener("click", async (event) => {
 });
 
 noteInput.addEventListener("input", () => {
+  refreshTagSuggest().catch(() => {});
   syncDetailsVisibility();
   syncWidgetHeight();
   persistDraft(true);
@@ -742,6 +945,9 @@ async function restoreDraftIfAny() {
   draftAttachments = Array.isArray(draft.attachments)
     ? [...draft.attachments]
     : [];
+  draftTags = normalizeDraftTags(draft.tags);
+  // Also harvest any leftover #tags still sitting in the restored note.
+  harvestTagsFromNoteInput();
 
   syncDetailsVisibility();
   await renderAttachRow();

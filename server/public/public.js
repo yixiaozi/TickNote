@@ -767,6 +767,12 @@
         "</span>";
     }
     if (imgCount > 0) chips += '<span class="chip plain">' + escapeHtml(L().images(imgCount)) + "</span>";
+    var tags = Array.isArray(s.tags) ? s.tags : [];
+    for (var ti = 0; ti < tags.length; ti += 1) {
+      var tagText = String(tags[ti] || "").trim();
+      if (!tagText) continue;
+      chips += '<span class="chip plain">#' + escapeHtml(tagText) + "</span>";
+    }
 
     var longDetails = details.length > 110 || (details.match(/\n/g) || []).length > 2;
 

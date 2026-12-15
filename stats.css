@@ -852,6 +852,145 @@ body.searching .nav-line {
   background: #172028;
 }
 
+.detail-tags-block {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.detail-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.detail-tag-input {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 7px 10px;
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 22px;
+}
+
+.tag-chip,
+.record-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tag-chip {
+  padding-right: 4px;
+}
+
+.tag-chip-x {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.tag-suggest {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #12161c;
+}
+
+.tag-suggest.hidden {
+  display: none !important;
+}
+
+.tag-suggest-item {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tag-suggest-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.record-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.tags-manager-panel {
+  max-width: 520px;
+}
+
+.tags-manager-add {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.tags-manager-add input {
+  flex: 1;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--fg);
+  padding: 7px 10px;
+  font: inherit;
+}
+
+.tags-manager-list {
+  display: grid;
+  gap: 8px;
+  max-height: min(52vh, 420px);
+  overflow: auto;
+}
+
+.tags-manager-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.tags-manager-name,
+.tags-manager-parent {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+}
+
 .ghost-btn,
 .primary-btn {
   border-radius: 8px;

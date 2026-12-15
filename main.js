@@ -25,6 +25,15 @@ const {
   newLocalMcpToken,
 } = require("./mcp-local");
 const { t, setLocale, normalizeLocale } = require("./i18n");
+const {
+  normalizeTagList,
+  extractTagsFromNote,
+  normalizeCatalog,
+  catalogPaths,
+  catalogPathRewrites,
+  rewriteTagList,
+  ensureCatalogPaths,
+} = require("./tag-utils");
 
 const ABOUT_GITHUB = "https://github.com/yixiaozi";
 const ABOUT_WEBSITE = "https://wangyang.wiki/";
@@ -115,6 +124,10 @@ function SETTINGS_PATH() {
 
 function SESSIONS_PATH() {
   return path.join(getDataDir(), "sessions.json");
+}
+
+function TAGS_CATALOG_PATH() {
+  return path.join(getDataDir(), "tags-catalog.json");
 }
 
 function DRAFT_PATH() {
@@ -846,6 +859,22 @@ async function pullRemoteSessions({ full = false } = {}) {
 /** Serialize sync so overlapping pull/push cannot revive tombstones or flicker rows. */
 let syncMutex = Promise.resolve();
 
+async function syncTagsCatalog() {
+  if (!accountToken) return;
+  const remote = await accountApi.getTagsCatalog();
+  const remoteCatalog = normalizeCatalog(remote?.catalog);
+  const local = loadTagsCatalog();
+  // Union by path: keep local tree, ensure all remote paths exist.
+  const remotePaths = catalogPaths(remoteCatalog);
+  const localPaths = catalogPaths(local);
+  const allPaths = [...new Set([...localPaths, ...remotePaths])];
+  // Prefer remote structure when ids overlap; then ensure missing paths.
+  let merged = ensureCatalogPaths(remoteCatalog.length ? remoteCatalog : local, allPaths);
+  merged = ensureCatalogPaths(merged, localPaths);
+  saveTagsCatalog(merged);
+  await accountApi.putTagsCatalog(merged);
+}
+
 async function syncNow({
   quiet = true,
   preferPushFirst = false,
@@ -873,6 +902,11 @@ async function syncNow({
     } else {
       await pullRemoteSessions({ full: fullPull });
       await pushLocalSessions();
+    }
+    try {
+      await syncTagsCatalog();
+    } catch {
+      /* catalog sync is best-effort */
     }
     lastSyncAt = new Date().toISOString();
     saveSettings();
@@ -1569,11 +1603,16 @@ function normalizeSession(session, existingId) {
   const startedAt = session.startedAt || null;
   const endedAt = session.endedAt || new Date().toISOString();
   const minutes = minutesFromRange(startedAt, endedAt, session.minutes);
+  const extracted = extractTagsFromNote(
+    normalizeNoteTitle(session.note) || String(session.note || "").trim(),
+    session.tags
+  );
   return {
     id: existingId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    note: normalizeNoteTitle(session.note) || t("common.unnamed"),
+    note: extracted.note || t("common.unnamed"),
     details: normalizeDetails(session.details),
     attachments: normalizeAttachments(session.attachments),
+    tags: normalizeTagList(extracted.tags),
     rounds: Math.max(0, Number(session.rounds) || 0),
     minutes,
     device,
@@ -1583,6 +1622,49 @@ function normalizeSession(session, existingId) {
     deleted: Boolean(session.deleted),
     isPrivate: Boolean(session.isPrivate),
   };
+}
+
+function loadTagsCatalog() {
+  return normalizeCatalog(readJson(TAGS_CATALOG_PATH(), []));
+}
+
+function saveTagsCatalog(nodes) {
+  const catalog = normalizeCatalog(nodes);
+  writeJson(TAGS_CATALOG_PATH(), catalog);
+  return catalog;
+}
+
+function absorbTagsIntoCatalog(tags) {
+  const current = loadTagsCatalog();
+  const next = ensureCatalogPaths(current, tags);
+  if (JSON.stringify(current) !== JSON.stringify(next)) {
+    saveTagsCatalog(next);
+  }
+  return loadTagsCatalog();
+}
+
+function applyCatalogAndRewriteSessions(nextCatalog) {
+  const before = loadTagsCatalog();
+  const after = saveTagsCatalog(nextCatalog);
+  const rewrites = catalogPathRewrites(before, after);
+  if (rewrites.length) {
+    const sessions = loadSessions().map((s) => {
+      if (s.deleted) return s;
+      const tags = rewriteTagList(s.tags, rewrites);
+      if (JSON.stringify(normalizeTagList(s.tags)) === JSON.stringify(tags)) {
+        return s;
+      }
+      return {
+        ...s,
+        tags,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    saveSessions(sessions);
+    broadcastSessions(sessions);
+  }
+  scheduleSync();
+  return { catalog: after, paths: catalogPaths(after), rewrites };
 }
 
 function isMeaningful(session) {
@@ -2586,10 +2668,15 @@ ipcMain.handle("sessions:add", (_event, session) => {
   // Tiny blank stubs are not history — keep/resume as draft instead.
   if (!shouldCommitSession(session)) {
     if (session.startedAt) {
+      const extracted = extractTagsFromNote(
+        String(session.note || "").trim(),
+        session.tags
+      );
       saveDraft({
-        note: String(session.note || "").trim() || t("common.unnamed"),
+        note: extracted.note || t("common.unnamed"),
         details: normalizeDetails(session.details),
         attachments: normalizeAttachments(session.attachments),
+        tags: normalizeTagList(extracted.tags),
         rounds: Math.max(0, Number(session.rounds) || 0),
         minutes: Math.max(0, Number(session.minutes) || 0),
         startedAt: session.startedAt,
@@ -2602,6 +2689,7 @@ ipcMain.handle("sessions:add", (_event, session) => {
 
   const sessions = loadSessions();
   const expanded = expandSessionByNotePipe(session);
+  for (const item of expanded) absorbTagsIntoCatalog(item.tags);
   sessions.unshift(...expanded);
   const merged = mergeAdjacentIdenticalSessions(sessions);
   saveSessions(merged.sessions);
@@ -2633,6 +2721,7 @@ ipcMain.handle("sessions:update", (_event, payload) => {
         payload.attachments !== undefined
           ? payload.attachments
           : current.attachments,
+      tags: payload.tags !== undefined ? payload.tags : current.tags,
       rounds: payload.rounds !== undefined ? payload.rounds : current.rounds,
       minutes: payload.minutes !== undefined ? payload.minutes : current.minutes,
       device: current.device || getDeviceLabel(),
@@ -2648,11 +2737,13 @@ ipcMain.handle("sessions:update", (_event, payload) => {
     },
     current.id
   );
+  absorbTagsIntoCatalog(next.tags);
 
   let didSplit = false;
   if (payload.note !== undefined && parseNotePipeSegments(next.note)) {
     const expanded = expandSessionByNotePipe(next, current.id);
     didSplit = expanded.length > 1;
+    for (const item of expanded) absorbTagsIntoCatalog(item.tags);
     sessions.splice(index, 1, ...expanded);
   } else {
     sessions[index] = next;
@@ -2686,10 +2777,15 @@ ipcMain.handle("sessions:save-draft", (_event, draft) => {
     clearDraft();
     return false;
   }
+  const extracted = extractTagsFromNote(
+    String(draft.note || "").trim(),
+    draft.tags
+  );
   saveDraft({
-    note: String(draft.note || "").trim() || t("common.unnamed"),
+    note: extracted.note || t("common.unnamed"),
     details: normalizeDetails(draft.details),
     attachments: normalizeAttachments(draft.attachments),
+    tags: normalizeTagList(extracted.tags),
     rounds: Math.max(0, Number(draft.rounds) || 0),
     minutes: Math.max(0, Number(draft.minutes) || 0),
     startedAt: draft.startedAt || null,
@@ -2700,6 +2796,21 @@ ipcMain.handle("sessions:save-draft", (_event, draft) => {
 });
 
 ipcMain.handle("sessions:get-draft", () => loadDraft());
+
+ipcMain.handle("tags:catalog-get", () => {
+  const catalog = loadTagsCatalog();
+  return { catalog, paths: catalogPaths(catalog) };
+});
+
+ipcMain.handle("tags:catalog-set", (_event, payload) => {
+  const next = normalizeCatalog(payload?.catalog ?? payload);
+  return applyCatalogAndRewriteSessions(next);
+});
+
+ipcMain.handle("tags:suggest", (_event, query) => {
+  const { suggestTags } = require("./tag-utils");
+  return suggestTags(loadTagsCatalog(), query, 10);
+});
 
 ipcMain.handle("sessions:clear-draft", () => {
   clearDraft();

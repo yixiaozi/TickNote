@@ -37,8 +37,22 @@ const detailAttachList = document.getElementById("detailAttachList");
 const detailCloseBtn = document.getElementById("detailCloseBtn");
 const detailAddAttachBtn = document.getElementById("detailAddAttachBtn");
 const detailPanel = document.getElementById("detailPanel");
+const detailTagRow = document.getElementById("detailTagRow");
+const detailTagInput = document.getElementById("detailTagInput");
+const detailTagSuggest = document.getElementById("detailTagSuggest");
+const openTagsManagerBtn = document.getElementById("openTagsManagerBtn");
+const tagsManagerOverlay = document.getElementById("tagsManagerOverlay");
+const tagsManagerCloseBtn = document.getElementById("tagsManagerCloseBtn");
+const tagsManagerList = document.getElementById("tagsManagerList");
+const tagsManagerNewName = document.getElementById("tagsManagerNewName");
+const tagsManagerAddBtn = document.getElementById("tagsManagerAddBtn");
+const Tags = window.TickNoteTags || {};
 
 let sessionsCache = [];
+/** @type {string[]} */
+let detailTags = [];
+/** @type {object[]} */
+let tagsCatalogCache = [];
 let selectedDate = toDateKey(new Date());
 /** @type {number | null} */
 let selectedHour = null;
@@ -439,6 +453,7 @@ function sessionSearchHaystack(session) {
     String(session.note || ""),
     String(session.details || ""),
     String(session.device || ""),
+    ...(Array.isArray(session.tags) ? session.tags : []),
     toDateKey(sessionTime(session)),
   ]
     .join("\n")
@@ -448,6 +463,7 @@ function sessionSearchHaystack(session) {
 function sessionHasBlog(session) {
   if (!session || session.isGap) return false;
   if (String(session.details || "").trim()) return true;
+  if (Array.isArray(session.tags) && session.tags.length) return true;
   return Array.isArray(session.attachments) && session.attachments.length > 0;
 }
 
@@ -547,6 +563,20 @@ function renderRecordItems(items, highlightTerms = []) {
             t("stats.private_badge")
           )}" aria-label="${escapeHtml(t("stats.private_badge"))}">🔒</span>`
         : "";
+      const tags = !isGap && Array.isArray(session.tags) ? session.tags : [];
+      const tagsHtml =
+        !isGap && tags.length
+          ? `<div class="record-tags">${tags
+              .map(
+                (tag) =>
+                  `<span class="record-tag">#${
+                    highlightTerms.length
+                      ? highlightSearchHtml(String(tag), highlightTerms)
+                      : escapeHtml(String(tag))
+                  }</span>`
+              )
+              .join("")}</div>`
+          : "";
       const attachments = (() => {
         const list = Array.isArray(session.attachments)
           ? session.attachments
@@ -613,6 +643,7 @@ function renderRecordItems(items, highlightTerms = []) {
                 data-placeholder="${isGap ? "1" : "0"}"
                 title="${escapeHtml(t("stats.note_edit_title"))}"
               >${noteHtml}</div>
+              ${tagsHtml}
               ${detailsHtml}
               ${thumbsHtml}
             </div>
@@ -941,6 +972,19 @@ async function openDetailPanel(sessionId) {
   }
   if (detailNoteInput) detailNoteInput.value = session.note || "";
   if (detailBodyInput) detailBodyInput.value = session.details || "";
+  detailTags = Tags.normalizeTagList
+    ? Tags.normalizeTagList(session.tags)
+    : Array.isArray(session.tags)
+      ? [...session.tags]
+      : [];
+  // Pull any leftover #tags from the title into chips.
+  if (Tags.extractTagsFromNote && detailNoteInput) {
+    const extracted = Tags.extractTagsFromNote(detailNoteInput.value, detailTags);
+    detailTags = extracted.tags;
+    detailNoteInput.value = extracted.note;
+  }
+  renderDetailTags();
+  hideDetailTagSuggest();
   const privateToggle = document.getElementById("detailPrivateToggle");
   if (privateToggle instanceof HTMLInputElement) {
     privateToggle.checked = Boolean(session.isPrivate);
@@ -958,11 +1002,97 @@ function refreshRecordsKeepScroll() {
   if (recordListEl) recordListEl.scrollTop = listTop;
 }
 
+function renderDetailTags() {
+  if (!detailTagRow) return;
+  detailTags = Tags.normalizeTagList
+    ? Tags.normalizeTagList(detailTags)
+    : detailTags;
+  if (!detailTags.length) {
+    detailTagRow.innerHTML = `<span class="muted">${escapeHtml(
+      t("stats.detail_tags_empty")
+    )}</span>`;
+    return;
+  }
+  detailTagRow.innerHTML = detailTags
+    .map(
+      (tag) =>
+        `<span class="tag-chip"><span class="tag-chip-text">#${escapeHtml(
+          tag
+        )}</span><button type="button" class="tag-chip-x" data-remove-tag="${escapeHtml(
+          tag
+        )}">×</button></span>`
+    )
+    .join("");
+}
+
+function hideDetailTagSuggest() {
+  if (!detailTagSuggest) return;
+  detailTagSuggest.classList.add("hidden");
+  detailTagSuggest.innerHTML = "";
+}
+
+async function refreshDetailTagSuggest() {
+  const raw = String(detailTagInput?.value || "").trim().replace(/^#+/, "");
+  if (!raw) {
+    hideDetailTagSuggest();
+    return;
+  }
+  let items = [];
+  try {
+    items = (await window.statsApi?.suggestTags?.(raw)) || [];
+  } catch {
+    items = [];
+  }
+  const typed = Tags.normalizeTagPath ? Tags.normalizeTagPath(raw) : raw;
+  if (typed && !items.includes(typed)) items = [typed, ...items].slice(0, 8);
+  if (!items.length) {
+    hideDetailTagSuggest();
+    return;
+  }
+  detailTagSuggest.classList.remove("hidden");
+  detailTagSuggest.innerHTML = items
+    .map(
+      (path) =>
+        `<button type="button" class="tag-suggest-item" data-tag="${escapeHtml(
+          path
+        )}">#${escapeHtml(path)}</button>`
+    )
+    .join("");
+}
+
+function commitDetailTagInput() {
+  const raw = String(detailTagInput?.value || "").trim();
+  if (!raw) return;
+  const extracted = Tags.extractTagsFromNote
+    ? Tags.extractTagsFromNote(raw.startsWith("#") ? raw : `#${raw}`, detailTags)
+    : {
+        note: "",
+        tags: Tags.normalizeTagList
+          ? Tags.normalizeTagList([
+              ...detailTags,
+              raw.replace(/^#+/, ""),
+            ])
+          : [...detailTags, raw.replace(/^#+/, "")],
+      };
+  detailTags = extracted.tags;
+  if (detailTagInput) detailTagInput.value = "";
+  hideDetailTagSuggest();
+  renderDetailTags();
+  schedulePersistDetail(200);
+}
+
 async function persistDetailPanel() {
   if (!detailSessionId || detailPersisting) return;
   detailPersisting = true;
   try {
-    const note = (detailNoteInput?.value || "").trim() || t("common.unnamed");
+    let note = (detailNoteInput?.value || "").trim() || t("common.unnamed");
+    if (Tags.extractTagsFromNote) {
+      const extracted = Tags.extractTagsFromNote(note, detailTags);
+      note = extracted.note || t("common.unnamed");
+      detailTags = extracted.tags;
+      if (detailNoteInput) detailNoteInput.value = note === t("common.unnamed") ? "" : note;
+      renderDetailTags();
+    }
     const details = detailBodyInput?.value || "";
     const privateToggle = document.getElementById("detailPrivateToggle");
     const isPrivate =
@@ -977,6 +1107,7 @@ async function persistDetailPanel() {
       note,
       details,
       attachments: detailAttachments,
+      tags: detailTags,
       isPrivate,
     });
     if (Array.isArray(sessions)) {
@@ -1586,5 +1717,219 @@ setInterval(() => {
 if (window.statsApi?.onData) {
   window.statsApi.onData((sessions) => setSessions(sessions));
 }
+
+detailTagRow?.addEventListener("click", (event) => {
+  const btn = event.target.closest?.("[data-remove-tag]");
+  if (!btn) return;
+  const tag = btn.getAttribute("data-remove-tag");
+  detailTags = detailTags.filter((t) => t !== tag);
+  renderDetailTags();
+  schedulePersistDetail(200);
+});
+
+detailTagInput?.addEventListener("input", () => {
+  refreshDetailTagSuggest().catch(() => {});
+});
+
+detailTagInput?.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === "," || event.key === " ") {
+    if (String(detailTagInput.value || "").trim()) {
+      event.preventDefault();
+      commitDetailTagInput();
+    }
+  } else if (event.key === "Escape") {
+    hideDetailTagSuggest();
+  }
+});
+
+detailTagSuggest?.addEventListener("click", (event) => {
+  const btn = event.target.closest?.("[data-tag]");
+  if (!btn) return;
+  if (detailTagInput) detailTagInput.value = btn.getAttribute("data-tag") || "";
+  commitDetailTagInput();
+});
+
+async function loadTagsManager() {
+  try {
+    const data = await window.statsApi?.getTagsCatalog?.();
+    tagsCatalogCache = Tags.normalizeCatalog
+      ? Tags.normalizeCatalog(data?.catalog)
+      : Array.isArray(data?.catalog)
+        ? data.catalog
+        : [];
+  } catch {
+    tagsCatalogCache = [];
+  }
+  renderTagsManager();
+}
+
+function catalogPathMap(nodes) {
+  const map = new Map();
+  if (Tags.catalogPaths && Tags.normalizeCatalog) {
+    // rebuild via ensure: use path from tree by walking
+  }
+  const byId = new Map((nodes || []).map((n) => [n.id, n]));
+  function pathOf(node, guard = new Set()) {
+    if (!node || guard.has(node.id)) return "";
+    guard.add(node.id);
+    if (!node.parentId) return node.name;
+    const parent = byId.get(node.parentId);
+    const pp = parent ? pathOf(parent, guard) : "";
+    return pp ? `${pp}/${node.name}` : node.name;
+  }
+  for (const n of nodes || []) {
+    map.set(n.id, pathOf(n));
+  }
+  return map;
+}
+
+function renderTagsManager() {
+  if (!tagsManagerList) return;
+  const nodes = Tags.normalizeCatalog
+    ? Tags.normalizeCatalog(tagsCatalogCache)
+    : tagsCatalogCache;
+  tagsCatalogCache = nodes;
+  const paths = catalogPathMap(nodes);
+  const sorted = [...nodes].sort((a, b) =>
+    String(paths.get(a.id) || a.name).localeCompare(
+      String(paths.get(b.id) || b.name),
+      "zh"
+    )
+  );
+  if (!sorted.length) {
+    tagsManagerList.innerHTML = `<div class="muted">${escapeHtml(
+      t("stats.tags_empty")
+    )}</div>`;
+    return;
+  }
+  const options = [
+    `<option value="">${escapeHtml(t("stats.tags_no_parent"))}</option>`,
+    ...sorted.map(
+      (n) =>
+        `<option value="${escapeHtml(n.id)}">${escapeHtml(
+          paths.get(n.id) || n.name
+        )}</option>`
+    ),
+  ].join("");
+  tagsManagerList.innerHTML = sorted
+    .map((n) => {
+      const depth = String(paths.get(n.id) || "").split("/").length - 1;
+      return `<div class="tags-manager-row" data-id="${escapeHtml(
+        n.id
+      )}" style="padding-left:${8 + depth * 14}px">
+        <input class="tags-manager-name" data-id="${escapeHtml(
+          n.id
+        )}" value="${escapeHtml(n.name)}" maxlength="40" />
+        <select class="tags-manager-parent" data-id="${escapeHtml(n.id)}">
+          ${options.replace(
+            `value="${escapeHtml(n.parentId || "")}"`,
+            `value="${escapeHtml(n.parentId || "")}" selected`
+          )}
+        </select>
+        <button type="button" class="ghost-btn" data-delete-tag="${escapeHtml(
+          n.id
+        )}">${escapeHtml(t("stats.tags_delete"))}</button>
+      </div>`;
+    })
+    .join("");
+  // Fix selected parent options properly
+  tagsManagerList.querySelectorAll(".tags-manager-parent").forEach((sel) => {
+    const id = sel.getAttribute("data-id");
+    const node = nodes.find((n) => n.id === id);
+    if (!node) return;
+    sel.value = node.parentId || "";
+    // Cannot be own parent
+    [...sel.options].forEach((opt) => {
+      if (opt.value === id) opt.disabled = true;
+    });
+  });
+}
+
+async function saveTagsManager(nextNodes) {
+  const result = await window.statsApi?.setTagsCatalog?.(nextNodes);
+  tagsCatalogCache = Tags.normalizeCatalog
+    ? Tags.normalizeCatalog(result?.catalog ?? nextNodes)
+    : nextNodes;
+  if (Array.isArray(result?.sessions) || true) {
+    try {
+      const sessions = await window.statsApi.list();
+      if (Array.isArray(sessions)) {
+        sessionsCache = sessions;
+        refreshRecordsKeepScroll();
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  renderTagsManager();
+}
+
+openTagsManagerBtn?.addEventListener("click", () => {
+  tagsManagerOverlay?.classList.remove("hidden");
+  tagsManagerOverlay?.setAttribute("aria-hidden", "false");
+  loadTagsManager().catch(() => {});
+});
+
+tagsManagerCloseBtn?.addEventListener("click", () => {
+  tagsManagerOverlay?.classList.add("hidden");
+  tagsManagerOverlay?.setAttribute("aria-hidden", "true");
+});
+
+tagsManagerOverlay?.addEventListener("click", (event) => {
+  if (event.target === tagsManagerOverlay) {
+    tagsManagerOverlay.classList.add("hidden");
+    tagsManagerOverlay.setAttribute("aria-hidden", "true");
+  }
+});
+
+tagsManagerAddBtn?.addEventListener("click", async () => {
+  const name = Tags.normalizeTagSegment
+    ? Tags.normalizeTagSegment(tagsManagerNewName?.value)
+    : String(tagsManagerNewName?.value || "").trim();
+  if (!name) return;
+  const id = Tags.newTagId ? Tags.newTagId() : `t_${Date.now()}`;
+  const next = [
+    ...tagsCatalogCache,
+    { id, name, parentId: null },
+  ];
+  if (tagsManagerNewName) tagsManagerNewName.value = "";
+  await saveTagsManager(next);
+});
+
+tagsManagerList?.addEventListener("change", async (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const id = target.getAttribute("data-id");
+  if (!id) return;
+  const next = tagsCatalogCache.map((n) => ({ ...n }));
+  const node = next.find((n) => n.id === id);
+  if (!node) return;
+  if (target.classList.contains("tags-manager-name")) {
+    const name = Tags.normalizeTagSegment
+      ? Tags.normalizeTagSegment(target.value)
+      : String(target.value || "").trim();
+    if (!name) return;
+    node.name = name;
+  } else if (target.classList.contains("tags-manager-parent")) {
+    const parentId = target.value || null;
+    node.parentId = parentId === id ? null : parentId;
+  } else {
+    return;
+  }
+  await saveTagsManager(next);
+});
+
+tagsManagerList?.addEventListener("click", async (event) => {
+  const btn = event.target.closest?.("[data-delete-tag]");
+  if (!btn) return;
+  const id = btn.getAttribute("data-delete-tag");
+  const next = tagsCatalogCache
+    .filter((n) => n.id !== id)
+    .map((n) => ({
+      ...n,
+      parentId: n.parentId === id ? null : n.parentId,
+    }));
+  await saveTagsManager(next);
+});
 
 window.statsApi.list().then(setSessions);

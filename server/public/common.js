@@ -236,11 +236,17 @@ function renderSessions(container, sessions, countEl, options = {}) {
     .toLowerCase();
   let list = Array.isArray(sessions) ? sessions : [];
   if (query) {
-    list = list.filter((s) =>
-      [s.note, s.details, s.device]
+    list = list.filter((s) => {
+      const hay = [
+        s.note,
+        s.details,
+        s.device,
+        ...(Array.isArray(s.tags) ? s.tags : []),
+      ]
         .map((v) => String(v || "").toLowerCase())
-        .some((text) => text.includes(query))
-    );
+        .join("\n");
+      return hay.includes(query);
+    });
   }
   const limit =
     typeof options.limit === "number" && options.limit > 0
@@ -279,8 +285,14 @@ function renderSessions(container, sessions, countEl, options = {}) {
             t("common.private_badge")
           )}</span>`
         : "";
+      const tags = Array.isArray(s.tags) ? s.tags : [];
+      const tagsHtml = tags.length
+        ? `<div class="session-tags">${tags
+            .map((tag) => `<span class="session-tag">#${escapeHtml(tag)}</span>`)
+            .join("")}</div>`
+        : "";
       return `<article class="session${editable ? " session-editable" : ""}${
-        details || (s.attachments || []).length ? " has-blog" : ""
+        details || (s.attachments || []).length || tags.length ? " has-blog" : ""
       }${s.isPrivate ? " is-private" : ""}"${openAttr}>
         <div class="meta">${formatClock(s.endedAt || s.startedAt)}</div>
         <div class="mins">${formatDuration(s.minutes)}</div>
@@ -288,7 +300,7 @@ function renderSessions(container, sessions, countEl, options = {}) {
           s.device
             ? `<div class="meta">${escapeHtml(localizeDevice(s.device))}</div>`
             : ""
-        }${detailsHtml}${attachHtml}</div>
+        }${tagsHtml}${detailsHtml}${attachHtml}</div>
       </article>`;
     })
     .join("");
