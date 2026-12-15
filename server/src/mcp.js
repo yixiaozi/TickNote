@@ -14,9 +14,12 @@ function createMcpHandler({
   getUserFromAuth,
   getUserByMcpToken,
   listSessionsForUser,
+  listPublicSessionsForUser,
   buildSummary,
   getUserByUsername,
   userPublicFields,
+  userOwnerFields,
+  toPublicSessionPayload,
   issueMcpToken,
   revokeMcpToken,
   updateSettings,
@@ -35,7 +38,8 @@ function createMcpHandler({
     },
     {
       name: "ticknote_list_sessions",
-      description: "List recent time sessions",
+      description:
+        "List the current user's recent time sessions (includes private notes; owner-only)",
       inputSchema: {
         type: "object",
         properties: {
@@ -47,18 +51,28 @@ function createMcpHandler({
             type: "string",
             description: "Optional note keyword filter",
           },
+          includePrivate: {
+            type: "boolean",
+            description:
+              "Include private sessions (default true for the owner token)",
+          },
         },
         additionalProperties: false,
       },
     },
     {
       name: "ticknote_search_notes",
-      description: "Search time sessions by note text",
+      description:
+        "Search the current user's time sessions by note text (includes private notes)",
       inputSchema: {
         type: "object",
         properties: {
           query: { type: "string", description: "Search keyword" },
           limit: { type: "number", description: "Number of results (default 20)" },
+          includePrivate: {
+            type: "boolean",
+            description: "Include private sessions (default true)",
+          },
         },
         required: ["query"],
         additionalProperties: false,
@@ -66,7 +80,8 @@ function createMcpHandler({
     },
     {
       name: "ticknote_public_profile",
-      description: "Read a user's public page (only if they enabled sharing)",
+      description:
+        "Read a user's public page (only if sharing is enabled). Private sessions are omitted; sensitive words are masked.",
       inputSchema: {
         type: "object",
         properties: {
@@ -79,7 +94,7 @@ function createMcpHandler({
     {
       name: "ticknote_update_settings",
       description:
-        "Update current user settings: display name, bio, public flag, public title",
+        "Update current user settings: display name, bio, public flag, public title, sensitive words",
       inputSchema: {
         type: "object",
         properties: {
@@ -87,6 +102,16 @@ function createMcpHandler({
           bio: { type: "string" },
           isPublic: { type: "boolean" },
           publicTitle: { type: "string" },
+          sensitiveWords: {
+            type: "array",
+            items: { type: "string" },
+            description:
+              "Words/phrases masked with * on the public page and public MCP reads",
+          },
+          showPublicDevices: {
+            type: "boolean",
+            description: "Whether the public page shows device names/charts",
+          },
         },
         additionalProperties: false,
       },
@@ -125,13 +150,18 @@ function createMcpHandler({
   async function callTool(user, name, args = {}) {
     switch (name) {
       case "ticknote_whoami":
-        return jsonResult(userPublicFields(user));
+        return jsonResult(userOwnerFields ? userOwnerFields(user) : userPublicFields(user));
       case "ticknote_summary":
         return jsonResult(buildSummary(listSessionsForUser(user.id)));
       case "ticknote_list_sessions": {
         const limit = Math.min(200, Math.max(1, Number(args.limit) || 30));
         const q = String(args.query || "").trim().toLowerCase();
-        let rows = listSessionsForUser(user.id);
+        const includePrivate = args.includePrivate !== false;
+        let rows = includePrivate
+          ? listSessionsForUser(user.id)
+          : listPublicSessionsForUser
+            ? listPublicSessionsForUser(user.id)
+            : listSessionsForUser(user.id).filter((s) => !s.is_private);
         if (q) {
           rows = rows.filter((s) => String(s.note || "").toLowerCase().includes(q));
         }
@@ -139,11 +169,13 @@ function createMcpHandler({
           rows.slice(0, limit).map((s) => ({
             id: s.id,
             note: s.note,
+            details: s.details || "",
             minutes: s.minutes,
             rounds: s.rounds,
             device: s.device,
             startedAt: s.started_at,
             endedAt: s.ended_at,
+            isPrivate: Boolean(s.is_private),
           }))
         );
       }
@@ -151,15 +183,26 @@ function createMcpHandler({
         const q = String(args.query || "").trim().toLowerCase();
         if (!q) return textResult("Please provide a query");
         const limit = Math.min(100, Math.max(1, Number(args.limit) || 20));
-        const rows = listSessionsForUser(user.id)
-          .filter((s) => String(s.note || "").toLowerCase().includes(q))
+        const includePrivate = args.includePrivate !== false;
+        const base = includePrivate
+          ? listSessionsForUser(user.id)
+          : listPublicSessionsForUser
+            ? listPublicSessionsForUser(user.id)
+            : listSessionsForUser(user.id).filter((s) => !s.is_private);
+        const rows = base
+          .filter((s) => {
+            const hay = `${s.note || ""} ${s.details || ""}`.toLowerCase();
+            return hay.includes(q);
+          })
           .slice(0, limit)
           .map((s) => ({
             id: s.id,
             note: s.note,
+            details: s.details || "",
             minutes: s.minutes,
             endedAt: s.ended_at || s.started_at,
             device: s.device,
+            isPrivate: Boolean(s.is_private),
           }));
         return jsonResult({ query: q, count: rows.length, sessions: rows });
       }
@@ -169,20 +212,34 @@ function createMcpHandler({
         if (!target || !target.is_public) {
           return textResult("Public page not found or not enabled");
         }
-        const sessions = listSessionsForUser(target.id);
+        const publicRows = listPublicSessionsForUser
+          ? listPublicSessionsForUser(target.id)
+          : listSessionsForUser(target.id).filter((s) => !s.is_private);
+        const profile = userPublicFields(target);
+        const summary = buildSummary(publicRows);
+        if (!profile.showPublicDevices) summary.devices = [];
+        const recent = toPublicSessionPayload
+          ? toPublicSessionPayload(target, publicRows).slice(0, 40)
+          : publicRows.slice(0, 40).map((s) => ({
+              note: s.note,
+              minutes: s.minutes,
+              endedAt: s.ended_at || s.started_at,
+            }));
         return jsonResult({
-          profile: userPublicFields(target),
-          summary: buildSummary(sessions),
-          recent: sessions.slice(0, 40).map((s) => ({
+          profile,
+          summary,
+          recent: recent.map((s) => ({
             note: s.note,
+            details: s.details || "",
             minutes: s.minutes,
-            endedAt: s.ended_at || s.started_at,
+            endedAt: s.endedAt || s.ended_at || s.startedAt || s.started_at,
+            device: profile.showPublicDevices === false ? "" : s.device || "",
           })),
         });
       }
       case "ticknote_update_settings": {
         const next = updateSettings(user.id, args || {});
-        return jsonResult(userPublicFields(next));
+        return jsonResult(userOwnerFields ? userOwnerFields(next) : userPublicFields(next));
       }
       case "ticknote_mcp_token": {
         const action = String(args.action || "status");

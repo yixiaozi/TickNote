@@ -90,6 +90,47 @@ function signToken(user) {
   );
 }
 
+function parseSensitiveWords(raw) {
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === "string") {
+    const text = raw.trim();
+    if (!text) list = [];
+    else {
+      try {
+        const parsed = JSON.parse(text);
+        list = Array.isArray(parsed)
+          ? parsed
+          : text.split(/[\n,，]/g);
+      } catch {
+        list = text.split(/[\n,，]/g);
+      }
+    }
+  }
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    const w = String(item || "").trim().slice(0, 40);
+    if (!w || seen.has(w.toLowerCase())) continue;
+    seen.add(w.toLowerCase());
+    out.push(w);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+function sensitiveWordsFromUser(row) {
+  return parseSensitiveWords(row?.sensitive_words);
+}
+
+function userOwnerFields(row) {
+  return {
+    ...userPublicFields(row),
+    sensitiveWords: sensitiveWordsFromUser(row),
+  };
+}
+
 function userPublicFields(row) {
   return {
     id: row.id,
@@ -98,6 +139,8 @@ function userPublicFields(row) {
     bio: row.bio || "",
     isPublic: Boolean(row.is_public),
     publicTitle: row.public_title || "",
+    showPublicDevices:
+      row.show_public_devices == null ? true : Boolean(row.show_public_devices),
     createdAt: row.created_at,
     publicUrl: `/${encodeURIComponent(row.username)}/public`,
     hasMcpToken: Boolean(row.mcp_token),
@@ -108,7 +151,7 @@ function userPublicFields(row) {
 function getUserById(id) {
   return db
     .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at, mcp_token
+      `SELECT id, username, display_name, bio, is_public, public_title, created_at, mcp_token, sensitive_words, show_public_devices
        FROM users WHERE id = ?`
     )
     .get(id);
@@ -117,7 +160,7 @@ function getUserById(id) {
 function getUserByUsername(username) {
   return db
     .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at, password_hash, mcp_token
+      `SELECT id, username, display_name, bio, is_public, public_title, created_at, password_hash, mcp_token, sensitive_words, show_public_devices
        FROM users WHERE username = ? COLLATE NOCASE`
     )
     .get(username);
@@ -127,7 +170,7 @@ function getUserByMcpToken(token) {
   if (!token) return null;
   return db
     .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at, mcp_token
+      `SELECT id, username, display_name, bio, is_public, public_title, created_at, mcp_token, sensitive_words, show_public_devices
        FROM users WHERE mcp_token = ?`
     )
     .get(token);
@@ -169,11 +212,33 @@ function applyUserSettings(userId, body = {}) {
       : current.is_public
         ? 1
         : 0;
+  const sensitiveWords =
+    body.sensitiveWords !== undefined
+      ? parseSensitiveWords(body.sensitiveWords)
+      : sensitiveWordsFromUser(current);
+  const showPublicDevices =
+    typeof body.showPublicDevices === "boolean"
+      ? body.showPublicDevices
+        ? 1
+        : 0
+      : current.show_public_devices == null
+        ? 1
+        : current.show_public_devices
+          ? 1
+          : 0;
   db.prepare(
     `UPDATE users
-     SET display_name = ?, bio = ?, public_title = ?, is_public = ?
+     SET display_name = ?, bio = ?, public_title = ?, is_public = ?, sensitive_words = ?, show_public_devices = ?
      WHERE id = ?`
-  ).run(displayName || current.username, bio, publicTitle, isPublic, userId);
+  ).run(
+    displayName || current.username,
+    bio,
+    publicTitle,
+    isPublic,
+    JSON.stringify(sensitiveWords),
+    showPublicDevices,
+    userId
+  );
   return getUserById(userId);
 }
 
@@ -220,6 +285,9 @@ function normalizeSession(raw, fallbackUpdatedAt) {
           }
         })()
   );
+  const isPrivate = Boolean(
+    raw.isPrivate ?? raw.is_private ?? raw.private ?? false
+  );
   return {
     id,
     note: String(raw.note || "").trim() || "未命名",
@@ -232,6 +300,7 @@ function normalizeSession(raw, fallbackUpdatedAt) {
     ended_at: raw.endedAt || raw.ended_at || null,
     updated_at: updatedAt,
     deleted: raw.deleted ? 1 : 0,
+    is_private: isPrivate ? 1 : 0,
   };
 }
 
@@ -254,7 +323,63 @@ function rowToSession(row) {
     endedAt: row.ended_at,
     updatedAt: row.updated_at,
     deleted: Boolean(row.deleted),
+    isPrivate: Boolean(row.is_private),
   };
+}
+
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function maskSensitiveText(text, words) {
+  let out = String(text ?? "");
+  if (!out || !Array.isArray(words) || !words.length) return out;
+  const sorted = [...words]
+    .map((w) => String(w || "").trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  for (const word of sorted) {
+    const re = new RegExp(escapeRegExp(word), "gi");
+    out = out.replace(re, (match) => "*".repeat(Math.max(1, match.length)));
+  }
+  return out;
+}
+
+function maskSessionForPublic(session, words, { showDevices = true } = {}) {
+  if (!session || session.deleted || session.isPrivate) return null;
+  const attachments = Array.isArray(session.attachments)
+    ? session.attachments.map((att) => ({
+        ...att,
+        name: maskSensitiveText(att.name || "file", words),
+      }))
+    : [];
+  return {
+    ...session,
+    note: maskSensitiveText(session.note, words),
+    details: maskSensitiveText(session.details, words),
+    attachments,
+    device: showDevices ? session.device || "" : "",
+    isPrivate: false,
+  };
+}
+
+function listPublicSessionsForUser(userId) {
+  return listSessionsForUser(userId).filter((row) => !row.is_private);
+}
+
+function toPublicSessionPayload(user, rows, { day = null } = {}) {
+  const words = sensitiveWordsFromUser(user);
+  const showDevices =
+    user?.show_public_devices == null ? true : Boolean(user.show_public_devices);
+  let filtered = rows;
+  if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    filtered = rows.filter((row) => sessionBelongsToDay(row, day));
+  }
+  return filtered
+    .map((row) =>
+      maskSessionForPublic(rowToSession(row), words, { showDevices })
+    )
+    .filter(Boolean);
 }
 
 function userAttachmentDir(userId) {
@@ -293,15 +418,18 @@ function saveAttachmentBuffer(userId, buffer, { name, mime }) {
   };
 }
 
-function userSessionReferencesAttachment(userId, sha256) {
+function userSessionReferencesAttachment(userId, sha256, { publicOnly = false } = {}) {
   const hash = String(sha256 || "")
     .trim()
     .toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(hash)) return false;
   const rows = db
     .prepare(
-      `SELECT attachments_json FROM sessions
-       WHERE user_id = ? AND deleted = 0`
+      publicOnly
+        ? `SELECT attachments_json FROM sessions
+           WHERE user_id = ? AND deleted = 0 AND is_private = 0`
+        : `SELECT attachments_json FROM sessions
+           WHERE user_id = ? AND deleted = 0`
     )
     .all(userId);
   for (const row of rows) {
@@ -507,16 +635,16 @@ app.post("/api/auth/login", (req, res) => {
 });
 
 app.get("/api/me", authRequired, (req, res) => {
-  res.json(userPublicFields(req.user));
+  res.json(userOwnerFields(req.user));
 });
 
 app.get("/api/settings", authRequired, (req, res) => {
-  res.json(userPublicFields(req.user));
+  res.json(userOwnerFields(getUserById(req.user.id) || req.user));
 });
 
 app.put("/api/settings", authRequired, (req, res) => {
   const user = applyUserSettings(req.user.id, req.body || {});
-  res.json(userPublicFields(user));
+  res.json(userOwnerFields(user));
 });
 
 app.post("/api/mcp/token", authRequired, (req, res) => {
@@ -539,9 +667,12 @@ const mcp = createMcpHandler({
   getUserFromAuth: getUserFromAuthJwt,
   getUserByMcpToken,
   listSessionsForUser,
+  listPublicSessionsForUser,
   buildSummary,
   getUserByUsername,
   userPublicFields,
+  userOwnerFields,
+  toPublicSessionPayload,
   issueMcpToken(userId) {
     const token = newMcpToken();
     db.prepare("UPDATE users SET mcp_token = ? WHERE id = ?").run(token, userId);
@@ -584,10 +715,10 @@ app.post("/api/sync/push", authRequired, (req, res) => {
   const upsert = db.prepare(`
     INSERT INTO sessions (
       id, user_id, note, details, attachments_json, rounds, minutes, device,
-      started_at, ended_at, updated_at, deleted
+      started_at, ended_at, updated_at, deleted, is_private
     ) VALUES (
       @id, @user_id, @note, @details, @attachments_json, @rounds, @minutes, @device,
-      @started_at, @ended_at, @updated_at, @deleted
+      @started_at, @ended_at, @updated_at, @deleted, @is_private
     )
     ON CONFLICT(user_id, id) DO UPDATE SET
       note = excluded.note,
@@ -599,7 +730,8 @@ app.post("/api/sync/push", authRequired, (req, res) => {
       started_at = excluded.started_at,
       ended_at = excluded.ended_at,
       updated_at = excluded.updated_at,
-      deleted = excluded.deleted
+      deleted = excluded.deleted,
+      is_private = excluded.is_private
     WHERE excluded.updated_at >= sessions.updated_at
   `);
 
@@ -630,7 +762,7 @@ app.get("/api/sync/pull", authRequired, (req, res) => {
     : db
         .prepare(
           `SELECT * FROM sessions
-           WHERE user_id = ? AND deleted = 0
+           WHERE user_id = ?
            ORDER BY updated_at ASC`
         )
         .all(req.user.id);
@@ -712,16 +844,48 @@ app.get("/api/attachments/:sha256", authRequired, (req, res) => {
   fs.createReadStream(filePath).pipe(res);
 });
 
+function shanghaiDayKey(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+function sessionBelongsToDay(row, day) {
+  const when = row.started_at || row.ended_at || row.updated_at;
+  return shanghaiDayKey(when) === day;
+}
+
 app.get("/api/public/:username", (req, res) => {
   const user = getUserByUsername(String(req.params.username || "").trim());
   if (!user || !user.is_public) {
     return res.status(404).json(apiError(req, "public_not_found"));
   }
-  const sessions = listSessionsForUser(user.id);
+  const publicRows = listPublicSessionsForUser(user.id);
+  const day = String(req.query.day || "").trim();
+  const dayOk = /^\d{4}-\d{2}-\d{2}$/.test(day);
+  const profile = userPublicFields(user);
+  const summary = buildSummary(publicRows);
+  if (!profile.showPublicDevices) {
+    summary.devices = [];
+  }
   res.json({
-    profile: userPublicFields(user),
-    summary: buildSummary(sessions),
-    sessions: sessions.slice(0, 200).map(rowToSession),
+    profile,
+    summary,
+    sessions: toPublicSessionPayload(user, publicRows, {
+      day: dayOk ? day : null,
+    }),
+    day: dayOk ? day : null,
+    totalSessions: publicRows.length,
   });
 });
 
@@ -733,7 +897,8 @@ app.get("/api/public/:username/attachments/:sha256", (req, res) => {
   const sha256 = String(req.params.sha256 || "")
     .trim()
     .toLowerCase();
-  if (!userSessionReferencesAttachment(user.id, sha256)) {
+  // Private sessions' attachments must not be reachable via the public URL.
+  if (!userSessionReferencesAttachment(user.id, sha256, { publicOnly: true })) {
     return res.status(404).json(apiError(req, "attachment_missing"));
   }
   const filePath = userAttachmentPath(user.id, sha256);
