@@ -36,7 +36,7 @@ wireLogout(logoutBtn);
 
 const STATS_FOLD_KEY = "tn_stats_collapsed";
 const RANGE_KEY = "tn_dash_range";
-const STATS_MAX_MINUTES = 10 * 60;
+const STATS_MAX_MINUTES = TN_STATS_MAX_MINUTES;
 
 const insightCards = document.getElementById("insightCards");
 const rangeSwitch = document.getElementById("rangeSwitch");
@@ -187,61 +187,19 @@ function pad2(n) {
 }
 
 function dayKey(date) {
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+  return tnDayKey(date);
 }
 
 function addDays(date, n) {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  d.setDate(d.getDate() + n);
-  return d;
+  return tnAddDays(date, n);
 }
 
 function mondayOf(date) {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return d;
+  return tnMondayOf(date);
 }
 
 function sessionDate(session) {
-  const d = new Date(session.endedAt || session.startedAt || session.updatedAt || "");
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
-function summarizeSessions(sessions) {
-  const byDay = new Map();
-  const byDevice = new Map();
-  const byHour = Array.from({ length: 24 }, () => 0);
-  let totalMinutes = 0;
-  let totalSessions = 0;
-  for (const session of sessions) {
-    const minutes = Number(session.minutes) || 0;
-    if (minutes <= 0 || minutes > STATS_MAX_MINUTES) continue;
-    totalMinutes += minutes;
-    totalSessions += 1;
-    const when = sessionDate(session);
-    if (when) {
-      const key = dayKey(when);
-      byDay.set(key, (byDay.get(key) || 0) + minutes);
-      byHour[when.getHours()] += minutes;
-    }
-    const device = session.device || "";
-    byDevice.set(device, (byDevice.get(device) || 0) + minutes);
-  }
-  const round = (n) => Math.round(n * 10) / 10;
-  return {
-    totalSessions,
-    totalMinutes: round(totalMinutes),
-    averageMinutes: totalSessions ? round(totalMinutes / totalSessions) : 0,
-    activeDays: byDay.size,
-    days: [...byDay.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([date, minutes]) => ({ date, minutes: round(minutes) })),
-    devices: [...byDevice.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([device, minutes]) => ({ device, minutes: round(minutes) })),
-    hours: byHour.map((minutes, hour) => ({ hour, minutes: round(minutes) })),
-    byDay,
-  };
+  return tnSessionDate(session);
 }
 
 function readRange() {
@@ -288,11 +246,7 @@ function searchedSessions(list) {
 }
 
 function heatLevel(minutes) {
-  if (minutes <= 0) return 0;
-  if (minutes < 30) return 1;
-  if (minutes < 90) return 2;
-  if (minutes < 180) return 3;
-  return 4;
+  return tnHeatLevel(minutes);
 }
 
 function streakDays(byDay) {
@@ -317,29 +271,25 @@ function syncRangeUi() {
 
 function paintInsights() {
   if (!insightCards) return;
-  const summary = summarizeSessions(lastSessions || []);
+  const allSummary = summarizeSessions(lastSessions || [], {
+    maxMinutes: STATS_MAX_MINUTES,
+  });
+  const rangeSummary = summarizeSessions(visibleSessions(), {
+    maxMinutes: STATS_MAX_MINUTES,
+  });
   const today = dayKey(new Date());
   const weekStart = dayKey(mondayOf(new Date()));
   let weekMinutes = 0;
-  for (const [date, minutes] of summary.byDay) {
+  for (const [date, minutes] of allSummary.byDay) {
     if (date >= weekStart && date <= today) weekMinutes += minutes;
   }
-  const peak = summary.hours.reduce(
-    (best, hour) => (!best || hour.minutes > best.minutes ? hour : best),
-    null
-  );
   const cards = [
-    [t("app.insight_today"), formatDuration(summary.byDay.get(today) || 0)],
+    [t("app.insight_range_total"), formatDuration(rangeSummary.totalMinutes)],
+    [t("app.insight_today"), formatDuration(allSummary.byDay.get(today) || 0)],
     [t("app.insight_week"), formatDuration(weekMinutes)],
-    [t("app.insight_streak"), t("app.insight_streak_value", { n: streakDays(summary.byDay) })],
     [
-      t("app.insight_peak"),
-      peak && peak.minutes > 0
-        ? t("app.insight_peak_value", {
-            h: pad2(peak.hour),
-            m: formatDuration(peak.minutes),
-          })
-        : t("common.dash"),
+      t("app.insight_streak"),
+      t("app.insight_streak_value", { n: streakDays(allSummary.byDay) }),
     ],
   ];
   insightCards.innerHTML = cards
@@ -393,17 +343,11 @@ function paintSessions() {
 }
 
 function paintDashboard() {
-  const summary = summarizeSessions(visibleSessions());
+  const summary = summarizeSessions(visibleSessions(), {
+    maxMinutes: STATS_MAX_MINUTES,
+  });
   lastSummary = summary;
   renderSummaryCards(summaryCards, summary);
-  renderBars(dayChart, summary.days.slice(-21).reverse(), "date", "minutes");
-  renderBars(
-    hourChart,
-    summary.hours.filter((h) => h.minutes > 0),
-    "hour",
-    "minutes"
-  );
-  renderBars(deviceChart, summary.devices, "device", "minutes");
   paintInsights();
   paintHeatmap();
   syncRangeUi();

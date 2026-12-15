@@ -81,6 +81,21 @@
       calHint: "点亮的日期直接切到当天",
       calPrev: "上个月",
       calNext: "下个月",
+      rhythmBtn: "节奏",
+      rhythmTitle: "年度节奏",
+      rhythmCaption: "一整年按天着色。越深分钟越多。点击有记录的一天可跳转。",
+      rhythmHint: "只有有记录的日期可以点击",
+      rhythmLess: "少",
+      rhythmMore: "多",
+      rhythmPrev: "上一年",
+      rhythmNext: "下一年",
+      rhythmYearLabel: function (y) {
+        return y + "年";
+      },
+      rhythmDays: function (n) {
+        return n + " 天有记录";
+      },
+      rhythmDows: ["一", "", "三", "", "五", "", ""],
       noRecords: "无记录",
       close: "关闭",
       prevDay: "上一天",
@@ -157,6 +172,22 @@
       calHint: "A highlighted date jumps straight to that day",
       calPrev: "Previous month",
       calNext: "Next month",
+      rhythmBtn: "Rhythm",
+      rhythmTitle: "Year rhythm",
+      rhythmCaption:
+        "One year of days. Darker means more minutes. Tap a day with records to jump.",
+      rhythmHint: "Only days with records are clickable",
+      rhythmLess: "Less",
+      rhythmMore: "More",
+      rhythmPrev: "Previous year",
+      rhythmNext: "Next year",
+      rhythmYearLabel: function (y) {
+        return String(y);
+      },
+      rhythmDays: function (n) {
+        return n + (n === 1 ? " day with records" : " days with records");
+      },
+      rhythmDows: ["M", "", "W", "", "F", "", ""],
       noRecords: "No records",
       close: "Close",
       prevDay: "Previous day",
@@ -398,6 +429,14 @@
     calLegend: document.getElementById("calLegend"),
     calToday: document.getElementById("calToday"),
     calHint: document.getElementById("calHint"),
+    rhythmBtn: document.getElementById("rhythmBtn"),
+    rhythmBtnLabel: document.getElementById("rhythmBtnLabel"),
+    rhythmPanel: document.getElementById("rhythmPanel"),
+    rhythmPrev: document.getElementById("rhythmPrev"),
+    rhythmNext: document.getElementById("rhythmNext"),
+    rhythmYear: document.getElementById("rhythmYear"),
+    rhythmMeta: document.getElementById("rhythmMeta"),
+    rhythmHeat: document.getElementById("rhythmHeat"),
   };
 
   var state = {
@@ -420,6 +459,35 @@
   var pollInFlight = false;
 
   var cal = { open: false, y: 0, m: 0 };
+  var rhythm = { open: false, y: 0 };
+
+  function heatLevel(minutes) {
+    var m = Number(minutes) || 0;
+    if (m <= 0) return 0;
+    if (m < 30) return 1;
+    if (m < 90) return 2;
+    if (m < 180) return 3;
+    return 4;
+  }
+
+  function mondayOfLocal(date) {
+    var d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d;
+  }
+
+  function addLocalDays(date, n) {
+    var d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    d.setDate(d.getDate() + n);
+    return d;
+  }
+
+  function localDayKey(date) {
+    var p = function (n) {
+      return String(n).padStart(2, "0");
+    };
+    return date.getFullYear() + "-" + p(date.getMonth() + 1) + "-" + p(date.getDate());
+  }
 
   function usernameFromPath() {
     var parts = location.pathname.split("/").filter(Boolean);
@@ -1153,6 +1221,112 @@
     renderCalendar();
   }
 
+  /* ---------------- 年度节奏 ---------------- */
+
+  function syncRhythmLabels() {
+    if (el.rhythmBtnLabel) el.rhythmBtnLabel.textContent = L().rhythmBtn;
+    if (el.rhythmPrev) el.rhythmPrev.setAttribute("aria-label", L().rhythmPrev);
+    if (el.rhythmNext) el.rhythmNext.setAttribute("aria-label", L().rhythmNext);
+  }
+
+  function renderRhythm() {
+    if (!el.rhythmHeat || !el.rhythmYear) return;
+    syncRhythmLabels();
+    var y = rhythm.y;
+    el.rhythmYear.textContent = L().rhythmYearLabel(y);
+
+    var b = calendarBounds();
+    var minY = Number(String(b.minKey || "").slice(0, 4)) || y;
+    var maxY = Number(String(b.maxKey || "").slice(0, 4)) || y;
+    if (el.rhythmPrev) el.rhythmPrev.disabled = y <= minY;
+    if (el.rhythmNext) el.rhythmNext.disabled = y >= maxY;
+
+    var todayKey = dayKey(new Date().toISOString());
+    var jan1 = new Date(y, 0, 1);
+    var start = mondayOfLocal(jan1);
+    var dows = L().rhythmDows || [];
+    var html =
+      '<div class="pub-year-dows">' +
+      dows
+        .map(function (d) {
+          return "<span>" + escapeHtml(d) + "</span>";
+        })
+        .join("") +
+      '</div><div class="pub-year-grid">';
+
+    var cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    var guard = 0;
+    var cellCount = 0;
+    var recorded = 0;
+    while (guard++ < 400) {
+      var key = localDayKey(cursor);
+      var inYear = cursor.getFullYear() === y;
+      var future = key > todayKey;
+      var day = inYear ? dayIndex.map[key] : null;
+      var mins = day ? Number(day.total) || 0 : 0;
+      var level = inYear && !future ? heatLevel(mins) : 0;
+      var has = Boolean(day);
+      if (has) recorded += 1;
+      cellCount += 1;
+      var cls = "pub-heat-cell";
+      if (!inYear || future) cls += " is-muted";
+      if (has) cls += " has";
+      if (key === state.activeDay) cls += " is-active";
+      var tip =
+        key +
+        (has
+          ? " · " + L().records(day.list.length) + " · " + dur(mins)
+          : " · " + L().noRecords);
+      html +=
+        '<button type="button" class="' +
+        cls +
+        '" data-day="' +
+        key +
+        '" data-level="' +
+        level +
+        '" title="' +
+        escapeHtml(tip) +
+        '" aria-label="' +
+        escapeHtml(tip) +
+        '"' +
+        (has ? "" : " disabled") +
+        (key === state.activeDay ? ' aria-current="date"' : "") +
+        "></button>";
+
+      cursor = addLocalDays(cursor, 1);
+      if (cursor.getFullYear() > y && (cursor.getDay() + 6) % 7 === 0) break;
+    }
+    html += "</div>";
+    el.rhythmHeat.innerHTML = html;
+    el.rhythmHeat.style.setProperty(
+      "--cols",
+      String(Math.max(1, Math.ceil(cellCount / 7)))
+    );
+    if (el.rhythmMeta) el.rhythmMeta.textContent = L().rhythmDays(recorded);
+  }
+
+  function openRhythm() {
+    if (!dayIndex.keys.length || !el.rhythmPanel) return;
+    var base = state.activeDay || dayIndex.maxKey || dayIndex.keys[0];
+    rhythm.y = Number(String(base).slice(0, 4)) || new Date().getFullYear();
+    rhythm.open = true;
+    el.rhythmPanel.hidden = false;
+    if (el.rhythmBtn) el.rhythmBtn.setAttribute("aria-expanded", "true");
+    renderRhythm();
+  }
+
+  function closeRhythm() {
+    if (!el.rhythmPanel) return;
+    rhythm.open = false;
+    el.rhythmPanel.hidden = true;
+    if (el.rhythmBtn) el.rhythmBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function shiftRhythmYear(delta) {
+    rhythm.y += delta;
+    renderRhythm();
+  }
+
   /* ---------------- 状态 ---------------- */
 
   function renderStatus() {
@@ -1238,6 +1412,8 @@
     renderStats();
     renderFooter();
     if (cal.open) renderCalendar();
+    if (rhythm.open) renderRhythm();
+    syncRhythmLabels();
   }
 
   function fingerprintSessions(list) {
@@ -1575,6 +1751,13 @@
     });
   }
 
+  if (el.rhythmBtn) {
+    el.rhythmBtn.addEventListener("click", function () {
+      if (rhythm.open) closeRhythm();
+      else openRhythm();
+    });
+  }
+
   if (el.prevDayBtn) {
     el.prevDayBtn.addEventListener("click", function () {
       stepDay(-1);
@@ -1589,6 +1772,19 @@
   if (el.calScrim) el.calScrim.addEventListener("click", function () { closeCalendar(); });
   if (el.calPrev) el.calPrev.addEventListener("click", function () { shiftMonth(-1); });
   if (el.calNext) el.calNext.addEventListener("click", function () { shiftMonth(1); });
+
+  if (el.rhythmPrev) el.rhythmPrev.addEventListener("click", function () { shiftRhythmYear(-1); });
+  if (el.rhythmNext) el.rhythmNext.addEventListener("click", function () { shiftRhythmYear(1); });
+  if (el.rhythmHeat) {
+    el.rhythmHeat.addEventListener("click", function (e) {
+      var btn = e.target.closest ? e.target.closest("[data-day]") : null;
+      if (!btn || btn.disabled) return;
+      var key = btn.getAttribute("data-day");
+      if (!key || !dayIndex.map[key]) return;
+      goToDay(key, { enter: null });
+      renderRhythm();
+    });
+  }
 
   if (el.calToday) {
     el.calToday.addEventListener("click", function () {

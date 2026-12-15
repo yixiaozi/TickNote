@@ -365,3 +365,230 @@ function wireLogout(btn) {
     location.href = "/";
   });
 }
+
+/** Allow full-day blocks (e.g. imported 时间块 sleep). */
+const TN_STATS_MAX_MINUTES = 24 * 60;
+
+function tnPad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function tnDayKey(date) {
+  return `${date.getFullYear()}-${tnPad2(date.getMonth() + 1)}-${tnPad2(
+    date.getDate()
+  )}`;
+}
+
+function tnAddDays(date, n) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
+function tnMondayOf(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
+
+function tnParseDayKey(key) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ""));
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function tnSessionDate(session) {
+  const d = new Date(
+    session?.endedAt || session?.startedAt || session?.updatedAt || ""
+  );
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function tnHeatLevel(minutes) {
+  if (minutes <= 0) return 0;
+  if (minutes < 30) return 1;
+  if (minutes < 90) return 2;
+  if (minutes < 180) return 3;
+  return 4;
+}
+
+/**
+ * @param {object[]} sessions
+ * @param {object} [opts]
+ * @param {string|null} [opts.from] YYYY-MM-DD inclusive
+ * @param {string|null} [opts.to] YYYY-MM-DD inclusive
+ * @param {string} [opts.device] exact device match; empty = all
+ * @param {string} [opts.tagPrefix] tag path prefix (生活 matches 生活/睡觉)
+ * @param {boolean} [opts.includePrivate=true]
+ * @param {number} [opts.maxMinutes]
+ */
+function filterSessions(sessions, opts = {}) {
+  const list = Array.isArray(sessions) ? sessions : [];
+  const from = opts.from || null;
+  const to = opts.to || null;
+  const device = String(opts.device || "").trim();
+  const tagPrefix = String(opts.tagPrefix || "").trim();
+  const includePrivate = opts.includePrivate !== false;
+  const maxMinutes =
+    typeof opts.maxMinutes === "number" ? opts.maxMinutes : TN_STATS_MAX_MINUTES;
+
+  return list.filter((session) => {
+    const minutes = Number(session.minutes) || 0;
+    if (minutes <= 0 || minutes > maxMinutes) return false;
+    if (!includePrivate && session.isPrivate) return false;
+    if (device && String(session.device || "").trim() !== device) return false;
+    if (tagPrefix) {
+      const tags = Array.isArray(session.tags) ? session.tags : [];
+      const hit = tags.some((tag) => {
+        const t = String(tag || "");
+        return t === tagPrefix || t.startsWith(`${tagPrefix}/`);
+      });
+      if (!hit) return false;
+    }
+    const when = tnSessionDate(session);
+    if (!when) return !from && !to;
+    const key = tnDayKey(when);
+    if (from && key < from) return false;
+    if (to && key > to) return false;
+    return true;
+  });
+}
+
+function summarizeSessions(sessions, opts = {}) {
+  const maxMinutes =
+    typeof opts.maxMinutes === "number" ? opts.maxMinutes : TN_STATS_MAX_MINUTES;
+  const byDay = new Map();
+  const byDevice = new Map();
+  const byHour = Array.from({ length: 24 }, () => 0);
+  let totalMinutes = 0;
+  let totalSessions = 0;
+  for (const session of sessions) {
+    const minutes = Number(session.minutes) || 0;
+    if (minutes <= 0 || minutes > maxMinutes) continue;
+    totalMinutes += minutes;
+    totalSessions += 1;
+    const when = tnSessionDate(session);
+    if (when) {
+      const key = tnDayKey(when);
+      byDay.set(key, (byDay.get(key) || 0) + minutes);
+      byHour[when.getHours()] += minutes;
+    }
+    const device = session.device || "";
+    byDevice.set(device, (byDevice.get(device) || 0) + minutes);
+  }
+  const round = (n) => Math.round(n * 10) / 10;
+  const activeDays = byDay.size;
+  return {
+    totalSessions,
+    totalMinutes: round(totalMinutes),
+    averageMinutes: totalSessions ? round(totalMinutes / totalSessions) : 0,
+    avgPerActiveDay: activeDays ? round(totalMinutes / activeDays) : 0,
+    activeDays,
+    days: [...byDay.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, minutes]) => ({ date, minutes: round(minutes) })),
+    devices: [...byDevice.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([device, minutes]) => ({ device, minutes: round(minutes) })),
+    hours: byHour.map((minutes, hour) => ({
+      hour,
+      minutes: round(minutes),
+    })),
+    byDay,
+  };
+}
+
+function summarizeByTag(sessions, opts = {}) {
+  const maxMinutes =
+    typeof opts.maxMinutes === "number" ? opts.maxMinutes : TN_STATS_MAX_MINUTES;
+  const byTag = new Map();
+  const byRoot = new Map();
+  let untagged = 0;
+  for (const session of sessions) {
+    const minutes = Number(session.minutes) || 0;
+    if (minutes <= 0 || minutes > maxMinutes) continue;
+    const tags = Array.isArray(session.tags) ? session.tags : [];
+    if (!tags.length) {
+      untagged += minutes;
+      continue;
+    }
+    for (const tag of tags) {
+      const path = String(tag || "").trim();
+      if (!path) continue;
+      byTag.set(path, (byTag.get(path) || 0) + minutes);
+      const root = path.split("/")[0];
+      byRoot.set(root, (byRoot.get(root) || 0) + minutes);
+    }
+  }
+  const round = (n) => Math.round(n * 10) / 10;
+  return {
+    tags: [...byTag.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([tag, minutes]) => ({ tag, minutes: round(minutes) })),
+    roots: [...byRoot.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([tag, minutes]) => ({ tag, minutes: round(minutes) })),
+    untagged: round(untagged),
+  };
+}
+
+function summarizeByMonth(sessions, opts = {}) {
+  const maxMinutes =
+    typeof opts.maxMinutes === "number" ? opts.maxMinutes : TN_STATS_MAX_MINUTES;
+  const byMonth = new Map();
+  for (const session of sessions) {
+    const minutes = Number(session.minutes) || 0;
+    if (minutes <= 0 || minutes > maxMinutes) continue;
+    const when = tnSessionDate(session);
+    if (!when) continue;
+    const key = `${when.getFullYear()}-${tnPad2(when.getMonth() + 1)}`;
+    byMonth.set(key, (byMonth.get(key) || 0) + minutes);
+  }
+  const round = (n) => Math.round(n * 10) / 10;
+  return [...byMonth.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([month, minutes]) => ({ month, minutes: round(minutes) }));
+}
+
+/** 7 weekdays (Mon=0) × 24 hours → minutes */
+function hourWeekMatrix(sessions, opts = {}) {
+  const maxMinutes =
+    typeof opts.maxMinutes === "number" ? opts.maxMinutes : TN_STATS_MAX_MINUTES;
+  const grid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
+  for (const session of sessions) {
+    const minutes = Number(session.minutes) || 0;
+    if (minutes <= 0 || minutes > maxMinutes) continue;
+    const when = tnSessionDate(session);
+    if (!when) continue;
+    const dow = (when.getDay() + 6) % 7;
+    grid[dow][when.getHours()] += minutes;
+  }
+  const round = (n) => Math.round(n * 10) / 10;
+  return grid.map((row) => row.map(round));
+}
+
+function listDevices(sessions) {
+  const set = new Set();
+  for (const session of sessions || []) {
+    const d = String(session.device || "").trim();
+    if (d) set.add(d);
+  }
+  return [...set].sort((a, b) => a.localeCompare(b, "zh"));
+}
+
+function listTagPaths(sessions) {
+  const set = new Set();
+  for (const session of sessions || []) {
+    for (const tag of session.tags || []) {
+      const path = String(tag || "").trim();
+      if (!path) continue;
+      set.add(path);
+      const parts = path.split("/");
+      for (let i = 1; i < parts.length; i += 1) {
+        set.add(parts.slice(0, i).join("/"));
+      }
+    }
+  }
+  return [...set].sort((a, b) => a.localeCompare(b, "zh"));
+}

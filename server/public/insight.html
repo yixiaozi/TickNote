@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title data-i18n="insight.title">Stats · TickNote Timeline</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#f7f5f2" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("tn_app_theme");
+          if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="/styles.css?v=20261215u" />
+  </head>
+  <body class="app-shell">
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span data-i18n="brand.name">TickNote Timeline</span>
+        </a>
+        <nav class="nav-links">
+          <a href="/app" data-i18n="nav.app">Dashboard</a>
+          <a href="/stats" class="nav-current" data-i18n="nav.stats">Stats</a>
+          <a href="/attachments" data-i18n="nav.attachments">Attachments</a>
+          <a href="/guide" data-i18n="nav.guide">Guide</a>
+          <a href="/settings" data-i18n="nav.settings">Settings</a>
+          <a id="publicLink" href="#" class="hidden" data-i18n="nav.my_public">My public page</a>
+          <label class="lang-switch" data-i18n-aria="lang.label">
+            <span class="visually-hidden" data-i18n="lang.label">Language</span>
+            <select data-locale-select aria-label="Language">
+              <option value="en">English</option>
+              <option value="zh">中文</option>
+            </select>
+          </label>
+          <button type="button" class="icon-btn" id="themeBtn" aria-label="切换深浅色 / Toggle theme">
+            <svg class="ico-sun" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.2" />
+              <path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6" />
+            </svg>
+            <svg class="ico-moon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.6 8.6 0 1 0 10.4 10.4Z" />
+            </svg>
+          </button>
+          <button id="logoutBtn" type="button" class="ghost" data-i18n="nav.logout">
+            Log out
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="page insight-page">
+      <header class="topbar">
+        <div>
+          <p class="page-kicker" data-i18n="nav.stats">Stats</p>
+          <h1 data-i18n="insight.heading">Detailed stats</h1>
+          <p class="sub" data-i18n="insight.sub">
+            Pick a range, filter by device or tag, and read totals and rhythm.
+          </p>
+        </div>
+        <div class="topbar-actions">
+          <button id="refreshBtn" type="button" class="ghost" data-i18n="app.refresh">
+            Refresh
+          </button>
+          <a class="btn soft" href="/app" data-i18n="insight.back_app">Back to dashboard</a>
+        </div>
+      </header>
+
+      <section class="insight-filters panel">
+        <div class="insight-presets" id="presetSwitch" role="tablist">
+          <button type="button" data-preset="today" data-i18n="insight.preset_today">Today</button>
+          <button type="button" data-preset="week" data-i18n="insight.preset_week">This week</button>
+          <button type="button" data-preset="month" data-i18n="insight.preset_month">This month</button>
+          <button type="button" data-preset="year" data-i18n="insight.preset_year">This year</button>
+          <button type="button" data-preset="all" data-i18n="insight.preset_all">All</button>
+          <button type="button" data-preset="custom" data-i18n="insight.preset_custom">Custom</button>
+        </div>
+
+        <div class="insight-filter-grid">
+          <label>
+            <span class="detail-label" data-i18n="insight.from">From</span>
+            <input id="fromDate" class="detail-input" type="date" />
+          </label>
+          <label>
+            <span class="detail-label" data-i18n="insight.to">To</span>
+            <input id="toDate" class="detail-input" type="date" />
+          </label>
+          <label>
+            <span class="detail-label" data-i18n="insight.device">Device</span>
+            <select id="deviceFilter" class="detail-input">
+              <option value="" data-i18n="insight.device_all">All devices</option>
+            </select>
+          </label>
+          <label>
+            <span class="detail-label" data-i18n="insight.tag">Tag</span>
+            <select id="tagFilter" class="detail-input">
+              <option value="" data-i18n="insight.tag_all">All tags</option>
+            </select>
+          </label>
+          <label class="insight-check">
+            <input id="includePrivate" type="checkbox" checked />
+            <span data-i18n="insight.include_private">Include private</span>
+          </label>
+        </div>
+
+        <div class="insight-cal-wrap">
+          <div class="insight-cal-head">
+            <button type="button" class="ghost" id="calPrev" aria-label="Previous month">‹</button>
+            <h2 id="calTitle">—</h2>
+            <button type="button" class="ghost" id="calNext" aria-label="Next month">›</button>
+          </div>
+          <div class="insight-cal-dows" id="calDows"></div>
+          <div class="insight-cal-grid" id="calGrid" role="grid"></div>
+          <p class="muted insight-cal-hint" data-i18n="insight.cal_hint">
+            Click a day for that day. Click another day to set a range.
+          </p>
+        </div>
+      </section>
+
+      <section class="insight-kpis" id="kpiRow" aria-live="polite"></section>
+
+      <section class="heatmap-wrap insight-rhythm">
+        <div class="heatmap-head">
+          <div>
+            <h2 data-i18n="insight.heat_title">Year rhythm</h2>
+            <p class="muted" data-i18n="insight.heat_caption">
+              One year of days. Darker means more minutes. Click a day to focus it.
+            </p>
+          </div>
+          <div class="insight-year-nav">
+            <button type="button" class="ghost" id="yearPrev">‹</button>
+            <span id="yearLabel">—</span>
+            <button type="button" class="ghost" id="yearNext">›</button>
+          </div>
+        </div>
+        <div id="yearHeatmap" class="year-heatmap" role="grid"></div>
+        <div class="heat-legend">
+          <span data-i18n="app.heat_less">Less</span>
+          <i data-level="0"></i>
+          <i data-level="1"></i>
+          <i data-level="2"></i>
+          <i data-level="3"></i>
+          <i data-level="4"></i>
+          <span data-i18n="app.heat_more">More</span>
+        </div>
+      </section>
+
+      <section class="heatmap-wrap">
+        <div class="heatmap-head">
+          <div>
+            <h2 data-i18n="insight.matrix_title">Week × hour</h2>
+            <p class="muted" data-i18n="insight.matrix_caption">
+              Where time clusters inside the selected range.
+            </p>
+          </div>
+        </div>
+        <div id="hourMatrix" class="hour-matrix"></div>
+      </section>
+
+      <div class="dash-grid insight-breakdowns">
+        <section class="panel">
+          <h2 data-i18n="insight.by_tag">By tag</h2>
+          <div id="tagChart" class="bar-list"></div>
+        </section>
+        <section class="panel">
+          <h2 data-i18n="insight.by_device">By device</h2>
+          <div id="deviceChart" class="bar-list"></div>
+        </section>
+        <section class="panel dash-span-2">
+          <h2 data-i18n="insight.by_month">By month</h2>
+          <div id="monthChart" class="bar-list"></div>
+        </section>
+        <section class="panel">
+          <h2 data-i18n="insight.by_hour">By hour</h2>
+          <div id="hourChart" class="bar-list hour-grid"></div>
+        </section>
+        <section class="panel">
+          <h2 data-i18n="insight.by_day">Recent days</h2>
+          <div id="dayChart" class="bar-list"></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2 data-i18n="insight.export_title">Export selection</h2>
+          <div class="insight-exports">
+            <button id="exportCsvBtn" type="button" class="ghost" data-i18n="app.export_csv">
+              Export CSV
+            </button>
+            <button id="exportJsonBtn" type="button" class="ghost" data-i18n="app.export_json">
+              Export JSON
+            </button>
+            <span id="exportStatus" class="muted"></span>
+          </div>
+        </div>
+        <p class="muted" data-i18n="insight.export_hint">
+          Exports whatever matches the current filters.
+        </p>
+      </section>
+    </main>
+
+    <script src="/i18n.js?v=20261215u"></script>
+    <script src="/theme.js?v=20261215s"></script>
+    <script src="/common.js?v=20261215u"></script>
+    <script src="/insight.js?v=20261215u"></script>
+  </body>
+</html>

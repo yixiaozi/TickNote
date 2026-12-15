@@ -2612,3 +2612,261 @@ button.heat-cell:disabled {
     transition: none;
   }
 }
+
+/* —— Detailed stats (/stats · insight.html) —— */
+.stats-fold-more {
+  margin: 12px 0 0;
+}
+
+.insight-page {
+  display: grid;
+  gap: 16px;
+}
+
+.insight-filters {
+  display: grid;
+  gap: 14px;
+}
+
+.insight-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
+  background: var(--bg);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.insight-presets button {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.insight-presets button:hover {
+  background: var(--chip-bg);
+  color: var(--ink);
+}
+
+.insight-presets button.is-active,
+.insight-presets button.is-active:hover {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.insight-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.insight-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  font-size: 14px;
+}
+
+.insight-cal-wrap {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 12px;
+}
+
+.insight-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.insight-cal-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-family: var(--font-serif);
+}
+
+.insight-cal-dows {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.insight-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.insight-cal-cell {
+  aspect-ratio: 1;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0;
+}
+
+.insight-cal-cell.is-blank {
+  border: 0;
+  background: transparent;
+}
+
+.insight-cal-cell.has {
+  background: color-mix(in srgb, var(--ink) 8%, var(--card));
+}
+
+.insight-cal-cell.is-today {
+  outline: 1px solid var(--ink);
+}
+
+.insight-cal-cell.is-in-range {
+  background: color-mix(in srgb, var(--ink) 18%, var(--card));
+}
+
+.insight-cal-cell.is-edge {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.insight-cal-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.insight-kpis {
+  display: grid;
+  grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.insight-kpi.is-primary .value {
+  font-size: clamp(24px, 3vw, 36px);
+}
+
+.insight-year-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.year-heatmap {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.year-heat-dows {
+  display: grid;
+  grid-template-rows: repeat(7, 12px);
+  gap: 4px;
+  font-size: 10px;
+  color: var(--muted);
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.year-heat-grid {
+  display: grid;
+  grid-template-rows: repeat(7, 12px);
+  grid-auto-flow: column;
+  grid-auto-columns: 12px;
+  gap: 4px;
+}
+
+.year-heatmap .heat-cell {
+  width: 12px;
+  height: 12px;
+  min-width: 12px;
+  padding: 0;
+  border-radius: 2px;
+}
+
+.year-heatmap .heat-cell.is-muted {
+  opacity: 0.25;
+}
+
+.hour-matrix {
+  overflow-x: auto;
+}
+
+.hour-matrix-inner {
+  display: grid;
+  grid-template-columns: 36px repeat(24, minmax(14px, 1fr));
+  gap: 3px;
+  min-width: 520px;
+}
+
+.hour-matrix-corner {
+  grid-column: 1;
+}
+
+.hour-matrix-h,
+.hour-matrix-d {
+  font-size: 10px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.hour-matrix-d {
+  text-align: left;
+  align-self: center;
+}
+
+.hour-matrix-cell {
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 6%, var(--card));
+  border: 1px solid transparent;
+}
+
+.hour-matrix-cell[data-level="1"] {
+  background: color-mix(in srgb, var(--ink) 18%, var(--card));
+}
+.hour-matrix-cell[data-level="2"] {
+  background: color-mix(in srgb, var(--ink) 32%, var(--card));
+}
+.hour-matrix-cell[data-level="3"] {
+  background: color-mix(in srgb, var(--ink) 48%, var(--card));
+}
+.hour-matrix-cell[data-level="4"] {
+  background: color-mix(in srgb, var(--ink) 68%, var(--card));
+}
+
+.insight-breakdowns {
+  margin-top: 0;
+}
+
+@media (max-width: 960px) {
+  .insight-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .insight-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .insight-filter-grid,
+  .insight-kpis {
+    grid-template-columns: 1fr;
+  }
+}

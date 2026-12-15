@@ -13,7 +13,7 @@
     <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <link rel="stylesheet" href="/public.css?v=20261215e" />
+    <link rel="stylesheet" href="/public.css?v=20261215h" />
     <script>
       /* 先定主题，避免首屏闪白 */
       (function () {
@@ -92,7 +92,43 @@
             </svg>
             <span id="calBtnLabel">选择日期</span>
           </button>
+          <button
+            type="button"
+            class="cal-btn rhythm-btn"
+            id="rhythmBtn"
+            aria-expanded="false"
+            aria-controls="rhythmPanel"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="3" width="4" height="4" rx="0.8" />
+              <rect x="10" y="3" width="4" height="4" rx="0.8" />
+              <rect x="17" y="3" width="4" height="4" rx="0.8" />
+              <rect x="3" y="10" width="4" height="4" rx="0.8" />
+              <rect x="10" y="10" width="4" height="4" rx="0.8" />
+              <rect x="17" y="10" width="4" height="4" rx="0.8" />
+              <rect x="3" y="17" width="4" height="4" rx="0.8" />
+              <rect x="10" y="17" width="4" height="4" rx="0.8" />
+              <rect x="17" y="17" width="4" height="4" rx="0.8" />
+            </svg>
+            <span id="rhythmBtnLabel">节奏</span>
+          </button>
         </div>
+      </div>
+
+      <div class="rhythm-inline" id="rhythmPanel" hidden>
+        <div class="rhythm-inline-bar">
+          <div class="rhythm-year-nav">
+            <button type="button" class="cal-nav" id="rhythmPrev" aria-label="上一年">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6" /></svg>
+            </button>
+            <span class="rhythm-year" id="rhythmYear">—</span>
+            <button type="button" class="cal-nav" id="rhythmNext" aria-label="下一年">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+            </button>
+          </div>
+          <span class="rhythm-meta" id="rhythmMeta"></span>
+        </div>
+        <div class="pub-year-heatmap" id="rhythmHeat"></div>
       </div>
 
       <div class="stats-panel" id="statsPanel" hidden></div>
@@ -136,6 +172,6 @@
       </div>
     </div>
 
-    <script src="/public.js?v=20261215e"></script>
+    <script src="/public.js?v=20261215h"></script>
   </body>
 </html>

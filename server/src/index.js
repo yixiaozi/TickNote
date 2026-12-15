@@ -1100,6 +1100,7 @@ function sendPage(res, name) {
 }
 
 app.get("/app", (_req, res) => sendPage(res, "app.html"));
+app.get("/stats", (_req, res) => sendPage(res, "insight.html"));
 app.get("/settings", (_req, res) => sendPage(res, "settings.html"));
 app.get("/attachments", (_req, res) => sendPage(res, "attachments.html"));
 app.get("/login", (_req, res) => sendPage(res, "login.html"));
@@ -1110,6 +1111,7 @@ app.get("/:username/public", (req, res, next) => {
     [
       "api",
       "app",
+      "stats",
       "settings",
       "attachments",
       "login",
