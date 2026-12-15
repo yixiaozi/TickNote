@@ -328,12 +328,12 @@ async function handleWidgetClipboard(event) {
 function persistDraft(force = false) {
   if (!window.countdownApi?.saveDraft) return;
   const now = Date.now();
-  if (!force && now - lastDraftSaveAt < 5000) return;
+  if (!force && now - lastDraftSaveAt < 2000) return;
 
   const draft = buildDraftPayload();
-  // Periodic autosave still waits for a meaningful slice; forced quit flush
+  // Periodic autosave still waits for a tiny slice; forced quit/hide flush
   // always keeps the open round so relaunch can resume.
-  if (!force && draft.minutes < 0.2) return;
+  if (!force && draft.minutes < 0.05) return;
 
   lastDraftSaveAt = now;
   window.countdownApi.saveDraft(draft);
@@ -623,7 +623,17 @@ if (window.countdownApi?.onFlushDraft) {
 /** Called by main process on quit: keep the open round as a resumable draft. */
 window.__ticknoteFlushForQuit = async function flushForQuit() {
   persistDraft(true);
+  // Ensure the IPC round-trip finishes before the process exits.
+  try {
+    await window.countdownApi?.saveDraft?.(buildDraftPayload());
+  } catch {
+    // ignore
+  }
 };
+
+window.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") persistDraft(true);
+});
 
 if (window.countdownApi?.onTickSoundChange) {
   window.countdownApi.onTickSoundChange((enabled) => {

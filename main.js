@@ -804,10 +804,13 @@ async function pushLocalSessions() {
   await accountApi.push(sessions);
 }
 
-async function pullRemoteSessions() {
+async function pullRemoteSessions({ full = false } = {}) {
   if (!accountToken) return { remoteRestart: false };
   const localBefore = loadSessions();
-  const payload = await accountApi.pull();
+  // Incremental pull includes tombstones (deleted=1). Full pull from the
+  // current server only returns live rows — prefer since so peer deletes stick.
+  const since = !full && lastSyncAt ? lastSyncAt : null;
+  const payload = await accountApi.pull(since || undefined);
   const incoming = payload.sessions || [];
   // Only peer devices force a live-timer restart. Same-device / overlapping
   // local draft must NOT restart — that was resetting「第N轮」every sync.
@@ -840,7 +843,14 @@ async function pullRemoteSessions() {
   return { remoteRestart: false };
 }
 
-async function syncNow({ quiet = true } = {}) {
+/** Serialize sync so overlapping pull/push cannot revive tombstones or flicker rows. */
+let syncMutex = Promise.resolve();
+
+async function syncNow({
+  quiet = true,
+  preferPushFirst = false,
+  fullPull = false,
+} = {}) {
   if (!accountToken) {
     if (!quiet) {
       dialog.showMessageBox({
@@ -852,10 +862,18 @@ async function syncNow({ quiet = true } = {}) {
     }
     return;
   }
-  try {
-    // Pull remote first so other devices' data is merged in, then push full set.
-    await pullRemoteSessions();
-    await pushLocalSessions();
+
+  const run = async () => {
+    if (preferPushFirst) {
+      // Local edit/add: publish first so the next pull cannot replay an older
+      // cloud copy and make the new row vanish for a few seconds.
+      await pushLocalSessions();
+      await pullRemoteSessions({ full: fullPull });
+      await pushLocalSessions();
+    } else {
+      await pullRemoteSessions({ full: fullPull });
+      await pushLocalSessions();
+    }
     lastSyncAt = new Date().toISOString();
     saveSettings();
     refreshTrayMenu();
@@ -869,6 +887,12 @@ async function syncNow({ quiet = true } = {}) {
         buttons: [t("common.ok")],
       });
     }
+  };
+
+  const pending = syncMutex.then(run, run);
+  syncMutex = pending.catch(() => {});
+  try {
+    await pending;
   } catch (err) {
     if (!quiet) {
       dialog.showErrorBox(t("dialog.sync_fail"), err.message || String(err));
@@ -1017,7 +1041,7 @@ function sessionsFingerprint(sessions) {
       (s) =>
         `${s.id}|${s.updatedAt || ""}|${s.note || ""}|${String(s.details || "").length}|${
           Array.isArray(s.attachments) ? s.attachments.length : 0
-        }|${s.minutes || 0}|${s.deleted ? 1 : 0}`
+        }|${s.minutes || 0}|${s.deleted ? 1 : 0}|${s.isPrivate ? 1 : 0}`
     )
     .join(";");
 }
@@ -1440,6 +1464,8 @@ function mergeAdjacentIdenticalSessions(sessions) {
           device: String(cur.device || other.device || "").trim(),
           updatedAt: stamp,
           deleted: false,
+          // Either side private → keep private (safer).
+          isPrivate: Boolean(cur.isPrivate || other.isPrivate),
         };
         absorbed.add(other.id);
         curStart = newStart;
@@ -1555,6 +1581,7 @@ function normalizeSession(session, existingId) {
     endedAt,
     updatedAt: session.updatedAt || endedAt,
     deleted: Boolean(session.deleted),
+    isPrivate: Boolean(session.isPrivate),
   };
 }
 
@@ -2456,6 +2483,16 @@ function createTray() {
   tray.on("click", () => {
     if (!mainWindow) return;
     if (mainWindow.isVisible()) {
+      try {
+        mainWindow.webContents.executeJavaScript(
+          `window.__ticknoteFlushForQuit
+            ? window.__ticknoteFlushForQuit()
+            : Promise.resolve()`,
+          true
+        );
+      } catch {
+        // ignore
+      }
       mainWindow.hide();
     } else {
       mainWindow.show();
@@ -2570,7 +2607,8 @@ ipcMain.handle("sessions:add", (_event, session) => {
   saveSessions(merged.sessions);
   clearDraft();
   broadcastSessions(merged.sessions, { force: true });
-  syncNow({ quiet: true }).catch(() => {});
+  // Push first so a concurrent pull cannot hide the brand-new row.
+  syncNow({ quiet: true, preferPushFirst: true }).catch(() => {});
   return visibleSessions(merged.sessions);
 });
 
@@ -2603,6 +2641,10 @@ ipcMain.handle("sessions:update", (_event, payload) => {
       endedAt: payload.endedAt !== undefined ? payload.endedAt : current.endedAt,
       updatedAt: now,
       deleted: false,
+      isPrivate:
+        payload.isPrivate !== undefined
+          ? Boolean(payload.isPrivate)
+          : Boolean(current.isPrivate),
     },
     current.id
   );
@@ -2619,7 +2661,13 @@ ipcMain.handle("sessions:update", (_event, payload) => {
   const merged = mergeAdjacentIdenticalSessions(sessions);
   saveSessions(merged.sessions);
   // Note edits often trigger a same-title merge — always refresh listeners.
-  if (didSplit || merged.changed || payload.note !== undefined) {
+  if (
+    didSplit ||
+    merged.changed ||
+    payload.note !== undefined ||
+    payload.isPrivate !== undefined ||
+    payload.details !== undefined
+  ) {
     broadcastSessions(merged.sessions, { force: true });
   } else {
     lastBroadcastFingerprint = sessionsFingerprint(
@@ -2627,9 +2675,7 @@ ipcMain.handle("sessions:update", (_event, payload) => {
     );
   }
   // Push first so remote gets the edit (and merge tombstones) before pull.
-  pushLocalSessions()
-    .then(() => syncNow({ quiet: true }))
-    .catch(() => {});
+  syncNow({ quiet: true, preferPushFirst: true }).catch(() => {});
   return visibleSessions(merged.sessions);
 });
 
@@ -2970,7 +3016,7 @@ if (!gotLock) {
     // can clear a stale draft before the renderer resumes it.
     if (accountToken) {
       try {
-        await syncNow({ quiet: true });
+        await syncNow({ quiet: true, fullPull: true });
       } catch {
         // Offline / auth errors — continue with local draft rules.
       }
@@ -3027,6 +3073,21 @@ async function finalizeBeforeQuit() {
     }
   } catch {
     // Best-effort; last autosaved draft.json is still usable.
+  }
+
+  // Touch updatedAt so relaunch stale-checks keep a just-saved draft alive
+  // even if the renderer flush raced shutdown.
+  try {
+    const draft = loadDraft();
+    if (draft?.startedAt) {
+      saveDraft({
+        ...draft,
+        endedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  } catch {
+    // ignore
   }
 
   if (localMcp) {

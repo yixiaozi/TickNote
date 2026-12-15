@@ -162,6 +162,110 @@ function createAccountClient(getState) {
   };
 }
 
+function sessionStamp(session) {
+  if (!session) return "";
+  return String(
+    session.updatedAt || session.endedAt || session.startedAt || ""
+  );
+}
+
+function mergeDetailsPreferPresent(a, b) {
+  const da = String(a || "").trim();
+  const db = String(b || "").trim();
+  if (!da) return String(b || "");
+  if (!db) return String(a || "");
+  if (da === db) return String(a || "");
+  return `${da}\n${db}`;
+}
+
+function mergeAttachmentLists(a, b) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]) {
+    if (!raw || typeof raw !== "object") continue;
+    const sha256 = String(raw.sha256 || "")
+      .trim()
+      .toLowerCase();
+    if (!sha256 || seen.has(sha256)) continue;
+    seen.add(sha256);
+    out.push(raw);
+  }
+  return out.slice(0, 40);
+}
+
+function rangeMs(session) {
+  const start = new Date(session?.startedAt || session?.endedAt || 0).getTime();
+  const end = new Date(session?.endedAt || session?.startedAt || 0).getTime();
+  return {
+    start: Number.isFinite(start) ? start : 0,
+    end: Number.isFinite(end) ? end : 0,
+  };
+}
+
+/** Prefer the chronologically newer row, but never drop blog content or shrink an overlapping span. */
+function mergeLiveSessionPair(local, remote) {
+  const localUpdated = sessionStamp(local);
+  const remoteUpdated = sessionStamp(remote);
+  const remoteWins = String(remoteUpdated) > String(localUpdated);
+  const primary = remoteWins ? remote : local;
+  const secondary = remoteWins ? local : remote;
+
+  const p = rangeMs(primary);
+  const s = rangeMs(secondary);
+  const p0 = Math.min(p.start, p.end);
+  const p1 = Math.max(p.start, p.end);
+  const s0 = Math.min(s.start, s.end);
+  const s1 = Math.max(s.start, s.end);
+  const slack = 30 * 60 * 1000;
+  const overlapOrTouch = p0 <= s1 + slack && s0 <= p1 + slack;
+
+  let startedAt = primary.startedAt || null;
+  let endedAt = primary.endedAt || null;
+  // Pull/push races often replay a shorter pre-merge copy. Keep the union when
+  // both sides describe the same contiguous block so the row does not shrink
+  // (and later re-expand) every sync tick.
+  if (overlapOrTouch && secondary?.startedAt && secondary?.endedAt) {
+    const union0 = Math.min(p0, s0);
+    const union1 = Math.max(p1, s1);
+    if (union1 > union0) {
+      startedAt = new Date(union0).toISOString();
+      endedAt = new Date(union1).toISOString();
+    }
+  }
+
+  const startMs = new Date(startedAt || 0).getTime();
+  const endMs = new Date(endedAt || 0).getTime();
+  const minutes =
+    Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs
+      ? Math.round(((endMs - startMs) / 60_000) * 10) / 10
+      : Math.max(0, Number(primary.minutes) || Number(secondary.minutes) || 0);
+
+  return {
+    id: primary.id,
+    note: String(primary.note || secondary.note || "").trim() || primary.note,
+    details: mergeDetailsPreferPresent(primary.details, secondary.details),
+    attachments: mergeAttachmentLists(primary.attachments, secondary.attachments),
+    rounds: Math.max(
+      0,
+      Number(primary.rounds) || 0,
+      Number(secondary.rounds) || 0
+    ),
+    minutes,
+    device: String(primary.device || secondary.device || "").trim(),
+    startedAt,
+    endedAt,
+    updatedAt:
+      String(remoteUpdated) >= String(localUpdated)
+        ? remote.updatedAt || remoteUpdated || localUpdated
+        : local.updatedAt || localUpdated || remoteUpdated,
+    deleted: false,
+    // Prefer the newer side's flag; if missing (older clients), keep the other.
+    isPrivate: Object.prototype.hasOwnProperty.call(primary, "isPrivate")
+      ? Boolean(primary.isPrivate)
+      : Boolean(secondary.isPrivate),
+  };
+}
+
 function mergeSessions(localSessions, remoteSessions) {
   const map = new Map();
   for (const session of localSessions || []) {
@@ -175,9 +279,8 @@ function mergeSessions(localSessions, remoteSessions) {
   for (const remote of remoteSessions || []) {
     if (!remote?.id) continue;
     const local = map.get(remote.id);
-    const remoteUpdated = remote.updatedAt || remote.endedAt || "";
-    const localUpdated =
-      (local && (local.updatedAt || local.endedAt || local.startedAt)) || "";
+    const remoteUpdated = sessionStamp(remote);
+    const localUpdated = sessionStamp(local);
 
     // Cloud tombstone: drop or keep a local delete marker.
     if (remote.deleted) {
@@ -204,14 +307,12 @@ function mergeSessions(localSessions, remoteSessions) {
       continue;
     }
 
-    if (!local || String(remoteUpdated) > String(localUpdated)) {
+    if (!local) {
       map.set(remote.id, {
         id: remote.id,
         note: remote.note,
-        details: remote.details != null ? remote.details : local?.details || "",
-        attachments: Array.isArray(remote.attachments)
-          ? remote.attachments
-          : local?.attachments || [],
+        details: remote.details != null ? remote.details : "",
+        attachments: Array.isArray(remote.attachments) ? remote.attachments : [],
         rounds: remote.rounds,
         minutes: remote.minutes,
         device: remote.device || "",
@@ -219,8 +320,14 @@ function mergeSessions(localSessions, remoteSessions) {
         endedAt: remote.endedAt || null,
         updatedAt: remote.updatedAt || remote.endedAt || null,
         deleted: false,
+        isPrivate: Boolean(remote.isPrivate),
       });
+      continue;
     }
+
+    // Same id on both sides: field-level merge so a newer-but-incomplete
+    // remote copy cannot wipe local details or oscillate time ranges.
+    map.set(remote.id, mergeLiveSessionPair(local, remote));
   }
   return [...map.values()].sort((a, b) => {
     const ta = new Date(a.endedAt || a.startedAt || 0).getTime();
@@ -246,7 +353,10 @@ function findRecentForeignSessions(
     if (!remote?.id || remote.deleted) return false;
     if (localIds.has(remote.id)) return false;
     const device = String(remote.device || "").trim();
-    if (mine && device && device === mine) return false;
+    // Require a concrete foreign device label. Empty/missing device used to
+    // count as "peer" and clear the live draft on every sync tick.
+    if (!device) return false;
+    if (mine && device === mine) return false;
     const stamp = new Date(
       remote.endedAt || remote.updatedAt || remote.startedAt || 0
     ).getTime();

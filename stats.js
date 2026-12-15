@@ -529,7 +529,9 @@ function renderRecordItems(items, highlightTerms = []) {
       const gapSave = t("stats.gap_save");
       const gapDismiss = t("stats.gap_dismiss");
       const hasBlog = sessionHasBlog(session);
+      const isPrivate = Boolean(session.isPrivate);
       const detailsText = String(session.details || "").trim();
+      // Empty “add details” row is injected only while the title is focused.
       const detailsHtml =
         !isGap && detailsText
           ? `<div class="record-details" data-open-detail="${escapeHtml(
@@ -540,6 +542,11 @@ function renderRecordItems(items, highlightTerms = []) {
                 : escapeHtml(detailsText)
             }</div>`
           : "";
+      const privateBadge = !isGap && isPrivate
+        ? `<span class="record-private" title="${escapeHtml(
+            t("stats.private_badge")
+          )}" aria-label="${escapeHtml(t("stats.private_badge"))}">🔒</span>`
+        : "";
       const attachments = (() => {
         const list = Array.isArray(session.attachments)
           ? session.attachments
@@ -585,13 +592,13 @@ function renderRecordItems(items, highlightTerms = []) {
           </div>`
         : "";
       return `
-        <article class="record${isGap ? " gap" : ""}${hasBlog ? " has-blog" : ""}" data-id="${escapeHtml(session.id)}" data-gap="${isGap ? "1" : "0"}">
+        <article class="record${isGap ? " gap" : ""}${hasBlog ? " has-blog" : ""}${isPrivate ? " is-private" : ""}" data-id="${escapeHtml(session.id)}" data-gap="${isGap ? "1" : "0"}">
           <div class="record-time">
             ${datePart}
             <div class="record-range">${start}→${end}</div>
             ${devicePart}
           </div>
-          <div class="record-stats">${formatDuration(minutes)}</div>
+          <div class="record-stats">${formatDuration(minutes)}${privateBadge}</div>
           <div class="record-main">
             <div class="record-copy">
               <div
@@ -934,6 +941,10 @@ async function openDetailPanel(sessionId) {
   }
   if (detailNoteInput) detailNoteInput.value = session.note || "";
   if (detailBodyInput) detailBodyInput.value = session.details || "";
+  const privateToggle = document.getElementById("detailPrivateToggle");
+  if (privateToggle instanceof HTMLInputElement) {
+    privateToggle.checked = Boolean(session.isPrivate);
+  }
   detailOverlay?.classList.remove("hidden");
   detailOverlay?.setAttribute("aria-hidden", "false");
   await renderDetailAttachments();
@@ -953,12 +964,20 @@ async function persistDetailPanel() {
   try {
     const note = (detailNoteInput?.value || "").trim() || t("common.unnamed");
     const details = detailBodyInput?.value || "";
+    const privateToggle = document.getElementById("detailPrivateToggle");
+    const isPrivate =
+      privateToggle instanceof HTMLInputElement
+        ? privateToggle.checked
+        : Boolean(
+            sessionsCache.find((s) => s.id === detailSessionId)?.isPrivate
+          );
     if (detailTitle) detailTitle.textContent = note;
     const sessions = await window.statsApi.update({
       id: detailSessionId,
       note,
       details,
       attachments: detailAttachments,
+      isPrivate,
     });
     if (Array.isArray(sessions)) {
       sessionsCache = sessions;
@@ -1074,6 +1093,69 @@ allDayBtn?.addEventListener("click", () => {
   renderRecords();
 });
 
+function showAddDetailPrompt(noteEl) {
+  if (prefs.mini) return;
+  if (!(noteEl instanceof HTMLElement)) return;
+  if (noteEl.dataset.gap === "1") return;
+  const copy = noteEl.closest(".record-copy");
+  const sessionId = noteEl.dataset.id;
+  if (!copy || !sessionId) return;
+  const session = sessionsCache.find((s) => s.id === sessionId);
+  if (!session || String(session.details || "").trim()) return;
+  if (copy.querySelector(".record-details")) return;
+  const prompt = document.createElement("div");
+  prompt.className = "record-details empty";
+  prompt.dataset.openDetail = sessionId;
+  prompt.title = t("stats.detail_open");
+  prompt.textContent = t("stats.detail_add");
+  noteEl.insertAdjacentElement("afterend", prompt);
+}
+
+function hideAddDetailPrompt(copyEl) {
+  if (!(copyEl instanceof HTMLElement)) return;
+  const empty = copyEl.querySelector(".record-details.empty");
+  empty?.remove();
+}
+
+let hideDetailPromptTimer = null;
+
+recordListEl.addEventListener("focusin", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const noteEl = target.closest(".record-note");
+  if (!noteEl) return;
+  if (hideDetailPromptTimer) {
+    clearTimeout(hideDetailPromptTimer);
+    hideDetailPromptTimer = null;
+  }
+  showAddDetailPrompt(noteEl);
+});
+
+recordListEl.addEventListener("focusout", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const copy = target.closest(".record-copy");
+  if (!copy) return;
+  if (hideDetailPromptTimer) clearTimeout(hideDetailPromptTimer);
+  hideDetailPromptTimer = setTimeout(() => {
+    hideDetailPromptTimer = null;
+    const active = document.activeElement;
+    if (active instanceof Node && copy.contains(active)) return;
+    // Keep the prompt if the user is clicking it (mousedown → blur → click).
+    if (copy.querySelector(".record-details.empty:hover")) return;
+    hideAddDetailPrompt(copy);
+  }, 180);
+});
+
+recordListEl.addEventListener("mousedown", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const prompt = target.closest(".record-details.empty");
+  if (!(prompt instanceof HTMLElement)) return;
+  // Prevent title blur from removing the row before click opens the panel.
+  event.preventDefault();
+});
+
 recordListEl.addEventListener("click", async (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
@@ -1141,6 +1223,9 @@ detailOverlay?.addEventListener("click", (event) => {
 });
 detailNoteInput?.addEventListener("input", () => schedulePersistDetail());
 detailBodyInput?.addEventListener("input", () => schedulePersistDetail());
+document
+  .getElementById("detailPrivateToggle")
+  ?.addEventListener("change", () => schedulePersistDetail(120));
 detailAddAttachBtn?.addEventListener("click", async () => {
   if (!window.statsApi?.pickAttachments) return;
   const added = await window.statsApi.pickAttachments();

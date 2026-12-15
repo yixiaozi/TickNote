@@ -3,7 +3,7 @@ const path = require("path");
 
 const root = path.resolve(__dirname, "..");
 const outDir = path.join(root, "dist-out");
-const deployDir = "E:\\TickNote";
+const deployDir = "E:\\SoftWare\\TickNote";
 const product = "TickNote";
 const version = require(path.join(root, "package.json")).version;
 

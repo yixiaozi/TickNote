@@ -525,6 +525,51 @@ body.searching .nav-line {
   cursor: pointer;
 }
 
+.record-details.empty {
+  opacity: 0.55;
+  font-style: italic;
+  white-space: nowrap;
+  max-height: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.record-details.empty:hover {
+  opacity: 0.9;
+}
+
+.record-private {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 11px;
+  opacity: 0.85;
+  vertical-align: middle;
+}
+
+.record.is-private .record-note {
+  opacity: 0.92;
+}
+
+.detail-private {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 10px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.detail-private input {
+  margin-top: 2px;
+  accent-color: var(--accent, #2dd4bf);
+}
+
 .record-thumbs {
   display: flex;
   flex-wrap: wrap;
