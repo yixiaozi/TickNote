@@ -121,6 +121,16 @@
       dayOf: function (i, n) {
         return i + " / " + n;
       },
+      coverAria: function (durtext, pct, isToday) {
+        return (
+          (isToday ? "今天已记录 " : "这一天已记录 ") +
+          durtext +
+          "，占 24 小时的 " +
+          pct +
+          "%" +
+          (isToday ? "；竖线是现在" : "")
+        );
+      },
     },
     en: {
       brand: "Timeline",
@@ -225,6 +235,16 @@
       sortDescAria: "Newest first. Tap for oldest first",
       dayOf: function (i, n) {
         return i + " / " + n;
+      },
+      coverAria: function (durtext, pct, isToday) {
+        return (
+          (isToday ? "Recorded today: " : "Recorded: ") +
+          durtext +
+          ", " +
+          pct +
+          "% of the 24-hour day" +
+          (isToday ? "; the tick marks now" : "")
+        );
       },
     },
   };
@@ -366,6 +386,122 @@
 
   function dur(min) {
     return locale === "zh" ? durationZh(min) : durationEn(min);
+  }
+
+  /* ---------------- 覆盖条：一天里有多少时间有记录 ---------------- */
+
+  function tzOffsetMs(date) {
+    // 该 UTC 时刻在 TZ 的偏移（毫秒）
+    var dtf = new Intl.DateTimeFormat("en-US", {
+      timeZone: TZ, hour12: false,
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+    var p = {};
+    dtf.formatToParts(date).forEach(function (x) {
+      if (x.type !== "literal") p[x.type] = x.value;
+    });
+    var asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, (+p.hour) % 24, +p.minute, +p.second);
+    return asUTC - date.getTime();
+  }
+
+  function dayStartMs(key) {
+    var kp = keyParts(key);
+    var guess = Date.UTC(kp.y, kp.m - 1, kp.d);
+    return guess - tzOffsetMs(new Date(guess));
+  }
+
+  function dayCoverage(list, key) {
+    var dayStart = dayStartMs(key);
+    var dayEnd = dayStart + 24 * 3600 * 1000;
+    var ranges = [];
+    (list || []).forEach(function (s) {
+      if (!s) return;
+      var from = new Date(s.startedAt || sessionWhen(s)).getTime();
+      if (!Number.isFinite(from)) return;
+      var to;
+      if (s.endedAt) {
+        to = new Date(s.endedAt).getTime();
+        if (!Number.isFinite(to)) to = from;
+      } else if (Number(s.minutes) > 0) {
+        to = from + Number(s.minutes) * 60000;
+      } else {
+        to = from + 60000;
+      }
+      if (!(to > from)) to = from + 60000;
+      var a = Math.max(from, dayStart);
+      var b = Math.min(to, dayEnd);
+      if (b > a) ranges.push([a, b]);
+    });
+    ranges.sort(function (x, y) {
+      return x[0] - y[0];
+    });
+    var merged = [];
+    ranges.forEach(function (r) {
+      if (!merged.length || r[0] > merged[merged.length - 1][1]) {
+        merged.push([r[0], r[1]]);
+      } else if (r[1] > merged[merged.length - 1][1]) {
+        merged[merged.length - 1][1] = r[1];
+      }
+    });
+    var totalMs = 0;
+    var spans = merged.map(function (r) {
+      totalMs += r[1] - r[0];
+      return [(r[0] - dayStart) / 60000, (r[1] - dayStart) / 60000];
+    });
+    var minutes = Math.round(totalMs / 60000);
+    var pct = Math.round((totalMs / 86400000) * 100);
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    return { spans: spans, minutes: minutes, pct: pct };
+  }
+
+  function coverBarHtml(day) {
+    var source = (state.sessions && state.sessions.length) ? state.sessions : day.list;
+    var cov = dayCoverage(source, day.key);
+    var isToday = day.key === dayKey(new Date().toISOString());
+    var label = L().coverAria(dur(cov.minutes), cov.pct, isToday);
+    var segs = "";
+    var i;
+    for (i = 0; i < cov.spans.length; i++) {
+      var fromMin = cov.spans[i][0];
+      var toMin = cov.spans[i][1];
+      var left = (fromMin / (24 * 60)) * 100;
+      var width = ((toMin - fromMin) / (24 * 60)) * 100;
+      segs +=
+        '<i class="cover-seg" style="left:' +
+        left.toFixed(3) +
+        "%;width:" +
+        width.toFixed(3) +
+        '%" aria-hidden="true"></i>';
+    }
+    var nowHtml = "";
+    if (isToday) {
+      var offset = Date.now() - dayStartMs(day.key);
+      if (offset >= 0 && offset < 86400000) {
+        nowHtml =
+          '<i class="cover-now" style="left:' +
+          ((offset / 86400000) * 100).toFixed(3) +
+          '%" aria-hidden="true"></i>';
+      }
+    }
+    return (
+      '<div class="day-cover" role="img" aria-label="' +
+      escapeHtml(label) +
+      '" title="' +
+      escapeHtml(label) +
+      '">' +
+      '<span class="cover-track">' +
+      '<span class="cover-fill">' +
+      segs +
+      "</span>" +
+      nowHtml +
+      "</span>" +
+      '<span class="cover-txt" aria-hidden="true">' +
+      cov.pct +
+      "%</span>" +
+      "</div>"
+    );
   }
 
   function escapeHtml(text) {
@@ -1096,6 +1232,7 @@
       "</span>" +
       sortBtnHtml() +
       "</div>" +
+      coverBarHtml(day) +
       "</header>" +
       '<ol class="entries">' +
       list.map(renderEntry).join("") +

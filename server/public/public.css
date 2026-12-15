@@ -1040,6 +1040,64 @@ button {
   background: var(--accent-soft);
 }
 
+/* ---------- 一天 24 小时「有记录覆盖」横条 ---------- */
+.day-cover {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+  min-width: 0;
+}
+
+.cover-track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 7px;
+  min-width: 0;
+  border-radius: 999px;
+  background: var(--line-soft);
+  overflow: visible;
+}
+
+.cover-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.cover-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 1.5px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.cover-now {
+  position: absolute;
+  top: -2.5px;
+  bottom: -2.5px;
+  width: 1.5px;
+  margin-left: -0.75px;
+  border-radius: 1px;
+  background: var(--ink);
+  opacity: 0.5;
+}
+
+.cover-txt {
+  flex: none;
+  min-width: 3.2em;
+  text-align: right;
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
 .entries {
   list-style: none;
   margin: 0;
