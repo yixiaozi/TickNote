@@ -13,7 +13,7 @@
     <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <link rel="stylesheet" href="/public.css?v=20261215d" />
+    <link rel="stylesheet" href="/public.css?v=20261215e" />
     <script>
       /* 先定主题，避免首屏闪白 */
       (function () {
@@ -52,30 +52,24 @@
           <span class="skel skel-title" aria-hidden="true"></span>
         </h1>
         <p class="hero-bio" id="bio" hidden></p>
-
-        <div class="hero-bar">
-          <button
-            type="button"
-            class="stats-toggle"
-            id="statsToggle"
-            aria-expanded="false"
-            aria-controls="statsPanel"
-          >
-            <svg class="ico-chart" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 20V10M10 20V4.5M16 20v-7M22 20H2" />
-            </svg>
-            <span id="statsToggleLabel">查看统计</span>
-            <svg class="ico-chev" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 9.5 12 15.5 18 9.5" />
-            </svg>
-          </button>
-          <p class="hero-note" id="heroNote"></p>
-        </div>
-
-        <div class="stats-panel" id="statsPanel" hidden></div>
       </section>
 
       <div class="daybar" id="dayBar" hidden>
+        <button
+          type="button"
+          class="stats-toggle"
+          id="statsToggle"
+          aria-expanded="false"
+          aria-controls="statsPanel"
+        >
+          <svg class="ico-chart" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 20V10M10 20V4.5M16 20v-7M22 20H2" />
+          </svg>
+          <span id="statsToggleLabel">统计</span>
+          <svg class="ico-chev" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 9.5 12 15.5 18 9.5" />
+          </svg>
+        </button>
         <nav class="daynav" id="dayNav" aria-label="按天浏览"></nav>
         <div class="daybar-nav">
           <button type="button" class="nav-step" id="prevDayBtn" aria-label="上一天">
@@ -101,6 +95,8 @@
         </div>
       </div>
 
+      <div class="stats-panel" id="statsPanel" hidden></div>
+
       <div id="timeline" class="timeline" aria-live="polite">
         <div class="day-stage" id="dayStage">
           <div class="skel-list" aria-hidden="true">
@@ -112,6 +108,7 @@
       </div>
 
       <footer class="foot">
+        <p class="foot-updated" id="heroNote" hidden></p>
         <p id="footNote"></p>
       </footer>
     </main>
@@ -139,6 +136,6 @@
       </div>
     </div>
 
-    <script src="/public.js?v=20261215d"></script>
+    <script src="/public.js?v=20261215e"></script>
   </body>
 </html>

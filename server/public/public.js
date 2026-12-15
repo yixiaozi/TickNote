@@ -44,8 +44,8 @@
       since: "起",
       overnight: "跨夜",
       statsTitle: "这段时间",
-      statsShow: "查看统计",
-      statsHide: "收起统计",
+      statsShow: "统计",
+      statsHide: "收起",
       sTotal: "累计记录",
       sSessions: "记录条数",
       sDays: "记录天数",
@@ -88,7 +88,7 @@
       olderDay: "看更早的一天",
       newestHint: "已经是最新的一天",
       oldestHint: "已经是最早的一天",
-      swipeHint: "左右滑动切换日期 · 左早右新",
+      swipeHint: "左右滑动切换日期 · 左新右早",
       dayOf: function (i, n) {
         return i + " / " + n;
       },
@@ -120,8 +120,8 @@
       since: "on",
       overnight: "overnight",
       statsTitle: "In this period",
-      statsShow: "Statistics",
-      statsHide: "Hide statistics",
+      statsShow: "Stats",
+      statsHide: "Hide",
       sTotal: "Total time",
       sSessions: "Records",
       sDays: "Active days",
@@ -164,7 +164,7 @@
       olderDay: "Earlier day",
       newestHint: "This is the latest day",
       oldestHint: "This is the earliest day",
-      swipeHint: "Swipe: earlier ← → newer",
+      swipeHint: "Swipe: newer ← → earlier",
       dayOf: function (i, n) {
         return i + " / " + n;
       },
@@ -479,13 +479,19 @@
         latestMs = stamp;
       }
     });
-    if (latest) {
-      var whenIso = latest.updatedAt || sessionWhen(latest);
-      var key = dayKey(whenIso);
-      var kp = keyParts(key);
-      el.heroNote.textContent = L().last(L().dayLabel(kp.y, kp.m, kp.d) + " " + clock(whenIso));
-    } else {
-      el.heroNote.textContent = "";
+    if (el.heroNote) {
+      if (latest) {
+        var whenIso = latest.updatedAt || sessionWhen(latest);
+        var key = dayKey(whenIso);
+        var kp = keyParts(key);
+        el.heroNote.hidden = false;
+        el.heroNote.textContent = L().last(
+          L().dayLabel(kp.y, kp.m, kp.d) + " " + clock(whenIso)
+        );
+      } else {
+        el.heroNote.hidden = true;
+        el.heroNote.textContent = "";
+      }
     }
 
     applyStatsButton();
@@ -956,8 +962,8 @@
 
   /**
    * 切到某一天。
-   * opts.enter: "right"（从右侧进场，代表翻到更早一天）
-   *             "left"（从左侧进场，代表回到更新一天）
+   * opts.enter: "left"（从左侧进场 = 更早一天）
+   *             "right"（从右侧进场 = 更新一天）
    *             省略则按目标与当前日的先后自动判断；日历/胶囊直达用 null 不加动画
    */
   function goToDay(key, opts) {
@@ -970,7 +976,7 @@
     var enter = opts.enter;
     if (enter === undefined) {
       if (prevPos < 0 || nextPos === prevPos) enter = null;
-      // 旧在左、新在右：往更早一天从左侧进，往更新一天从右侧进
+      // 日期条左旧右新：更早一天从左进，更新一天从右进
       else enter = nextPos < prevPos ? "left" : "right";
     }
 
@@ -994,8 +1000,10 @@
     indexDays(days);
 
     if (!days.length) {
-      el.dayBar.hidden = true;
+      // 没记录时也保留日期条，方便打开统计
+      el.dayBar.hidden = false;
       el.dayNav.innerHTML = "";
+      updatePagerState();
       el.dayStage.innerHTML =
         '<div class="empty-state"><h2>' +
         escapeHtml((state.profile && (state.profile.publicTitle || state.profile.displayName)) || L().brand) +
@@ -1150,7 +1158,10 @@
         el.bio.hidden = false;
         el.bio.textContent = L().notFoundBody;
       }
-      el.heroNote.textContent = "";
+      if (el.heroNote) {
+        el.heroNote.hidden = true;
+        el.heroNote.textContent = "";
+      }
       el.hero.classList.add("bad");
       el.dayBar.hidden = true;
       el.dayNav.innerHTML = "";
@@ -1167,7 +1178,10 @@
         el.bio.hidden = false;
         el.bio.textContent = L().errorBody;
       }
-      el.heroNote.textContent = "";
+      if (el.heroNote) {
+        el.heroNote.hidden = true;
+        el.heroNote.textContent = "";
+      }
       el.hero.classList.add("bad");
       el.dayBar.hidden = true;
       el.dayNav.innerHTML = "";
@@ -1387,7 +1401,8 @@
      左右滑切换天
      - 触摸和鼠标共用同一套手势逻辑
      - 只在“水平位移明显大于垂直位移”时才接管，平时上下滚完全不受影响
-     - 左滑 = 更早一天，右滑 = 更新一天（和 ‹ › 按钮、← → 键同一方向）
+     - 日期条左旧右新：左滑 = 更新一天，右滑 = 更早一天
+       （与 ‹ › 按钮、← → 键同一方向：左←旧，右→新）
      ============================================================ */
 
   var swipe = {
@@ -1461,7 +1476,8 @@
     if (ev && ev.cancelable) ev.preventDefault();
     swipe.moved = true;
 
-    var canGo = hasStep(dx < 0 ? -1 : 1);
+    // 左拖卡片 → 准备切到更新一天（日期条右侧）
+    var canGo = hasStep(dx < 0 ? 1 : -1);
     var damp = canGo ? 0.55 : 0.22; // 到头了就给点阻尼，别拉飞
     var shift = dx * damp;
     swipe.card.style.transform = "translate3d(" + shift.toFixed(1) + "px,0,0)";
@@ -1484,7 +1500,8 @@
     }
 
     var big = Math.abs(dx) >= SWAP_DIST && Math.abs(dx) > Math.abs(dy) * SWAP_RATIO;
-    var delta = dx < 0 ? -1 : 1; // 左滑 = 更早一天
+    // 左滑 = 更新一天（与日期条右方向一致），右滑 = 更早一天
+    var delta = dx < 0 ? 1 : -1;
     var target = stepKey(delta);
 
     if (big && target) {
@@ -1495,7 +1512,10 @@
       card.style.opacity = "0.15";
       var fromKey = state.activeDay;
       setTimeout(function () {
-        if (state.activeDay === fromKey) goToDay(target, { enter: dx < 0 ? "left" : "right" });
+        // 往更新一天从右侧进，往更早一天从左侧进
+        if (state.activeDay === fromKey) {
+          goToDay(target, { enter: dx < 0 ? "right" : "left" });
+        }
       }, 150);
       suppressClickUntil = Date.now() + 420;
       return;
