@@ -777,6 +777,52 @@ app.get("/api/stats/summary", authRequired, (req, res) => {
   res.json(buildSummary(listSessionsForUser(req.user.id)));
 });
 
+/** Attachment index: unique files referenced by the user's sessions. */
+app.get("/api/attachments", authRequired, (req, res) => {
+  const sessions = listSessionsForUser(req.user.id).map(rowToSession);
+  const bySha = new Map();
+  for (const session of sessions) {
+    for (const att of session.attachments || []) {
+      const sha256 = String(att?.sha256 || "")
+        .trim()
+        .toLowerCase();
+      if (!/^[a-f0-9]{64}$/.test(sha256)) continue;
+      if (!bySha.has(sha256)) {
+        bySha.set(sha256, {
+          id: att.id || sha256.slice(0, 12),
+          name: att.name || "file",
+          mime: att.mime || "application/octet-stream",
+          size: Number(att.size) || 0,
+          sha256,
+          createdAt: att.createdAt || session.startedAt || null,
+          sessions: [],
+        });
+      }
+      const entry = bySha.get(sha256);
+      if (!entry.sessions.some((s) => s.id === session.id)) {
+        entry.sessions.push({
+          id: session.id,
+          note: session.note,
+          startedAt: session.startedAt,
+          endedAt: session.endedAt,
+          minutes: session.minutes,
+          isPrivate: Boolean(session.isPrivate),
+        });
+      }
+      if (!entry.createdAt && att.createdAt) entry.createdAt = att.createdAt;
+      if (att.name && entry.name === "file") entry.name = att.name;
+      if (att.mime) entry.mime = att.mime;
+      if (att.size && !entry.size) entry.size = Number(att.size) || 0;
+    }
+  }
+  const attachments = [...bySha.values()].sort((a, b) => {
+    const ta = a.createdAt || a.sessions[0]?.startedAt || "";
+    const tb = b.createdAt || b.sessions[0]?.startedAt || "";
+    return String(tb).localeCompare(String(ta));
+  });
+  res.json({ attachments, total: attachments.length });
+});
+
 app.post("/api/attachments", authRequired, async (req, res) => {
   try {
     const contentType = String(req.headers["content-type"] || "");
@@ -935,13 +981,22 @@ function sendPage(res, name) {
 
 app.get("/app", (_req, res) => sendPage(res, "app.html"));
 app.get("/settings", (_req, res) => sendPage(res, "settings.html"));
+app.get("/attachments", (_req, res) => sendPage(res, "attachments.html"));
 app.get("/login", (_req, res) => sendPage(res, "login.html"));
 app.get("/:username/public", (req, res, next) => {
   const username = String(req.params.username || "");
   if (
-    ["api", "app", "settings", "login", "mcp", "assets", "css", "js"].includes(
-      username.toLowerCase()
-    )
+    [
+      "api",
+      "app",
+      "settings",
+      "attachments",
+      "login",
+      "mcp",
+      "assets",
+      "css",
+      "js",
+    ].includes(username.toLowerCase())
   ) {
     return next();
   }

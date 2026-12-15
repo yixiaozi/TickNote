@@ -18,7 +18,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=20261215e" />
+    <link rel="stylesheet" href="/styles.css?v=20261215f" />
   </head>
   <body class="app-shell">
     <header class="site-header">
@@ -29,6 +29,7 @@
         </a>
         <nav class="nav-links">
           <a href="/app" class="nav-current" data-i18n="nav.app">Dashboard</a>
+          <a href="/attachments" data-i18n="nav.attachments">Attachments</a>
           <a href="/settings" data-i18n="nav.settings">Settings</a>
           <a id="publicLink" href="#" class="hidden" data-i18n="nav.my_public">My public page</a>
           <label class="lang-switch" data-i18n-aria="lang.label">
@@ -71,27 +72,57 @@
         </div>
       </header>
 
-      <section class="cards meter-row" id="summaryCards"></section>
-
-      <div class="dash-grid">
-        <section class="panel dash-span-2">
-          <h2 data-i18n="app.days_title">By day (recent)</h2>
-          <div id="dayChart" class="bar-list"></div>
-        </section>
-        <section class="panel">
-          <h2 data-i18n="app.hours_title">Distribution by hour</h2>
-          <div id="hourChart" class="bar-list hour-grid"></div>
-        </section>
-        <section class="panel">
-          <h2 data-i18n="app.devices_title">Devices</h2>
-          <div id="deviceChart" class="bar-list"></div>
-        </section>
-      </div>
+      <section class="stats-fold" id="statsFold">
+        <button
+          type="button"
+          class="stats-fold-toggle"
+          id="statsFoldToggle"
+          aria-expanded="true"
+          aria-controls="statsFoldBody"
+        >
+          <span data-i18n="app.stats_fold">Statistics</span>
+          <span class="stats-fold-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="stats-fold-body" id="statsFoldBody">
+          <section class="cards meter-row" id="summaryCards"></section>
+          <div class="dash-grid">
+            <section class="panel dash-span-2">
+              <h2 data-i18n="app.days_title">By day (recent)</h2>
+              <div id="dayChart" class="bar-list"></div>
+            </section>
+            <section class="panel">
+              <h2 data-i18n="app.hours_title">Distribution by hour</h2>
+              <div id="hourChart" class="bar-list hour-grid"></div>
+            </section>
+            <section class="panel">
+              <h2 data-i18n="app.devices_title">Devices</h2>
+              <div id="deviceChart" class="bar-list"></div>
+            </section>
+          </div>
+        </div>
+      </section>
 
       <section class="panel">
         <div class="panel-head">
           <h2 data-i18n="app.recent_title">Recent sessions</h2>
           <span id="sessionCount" class="muted"></span>
+        </div>
+        <div class="session-toolbar">
+          <label class="session-search-label" for="sessionSearch">
+            <span class="visually-hidden" data-i18n="app.search_label">Search</span>
+            <input
+              id="sessionSearch"
+              type="search"
+              class="session-search"
+              data-i18n-placeholder="app.search_ph"
+              placeholder="Search title, details, device…"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <a class="btn ghost" href="/attachments" data-i18n="nav.attachments"
+            >Attachments</a
+          >
         </div>
         <p class="muted detail-hint" data-i18n="app.detail_hint">
           Click a session to edit details and attachments.
@@ -112,8 +143,42 @@
             Close
           </button>
         </div>
+
         <label class="detail-label" for="detailNoteInput" data-i18n="app.detail_note">Title</label>
         <input id="detailNoteInput" class="detail-input" type="text" maxlength="500" />
+
+        <div class="detail-grid">
+          <label>
+            <span class="detail-label" data-i18n="app.detail_started">Started</span>
+            <input id="detailStartedInput" class="detail-input" type="datetime-local" />
+          </label>
+          <label>
+            <span class="detail-label" data-i18n="app.detail_ended">Ended</span>
+            <input id="detailEndedInput" class="detail-input" type="datetime-local" />
+          </label>
+          <label>
+            <span class="detail-label" data-i18n="app.detail_minutes">Minutes</span>
+            <input id="detailMinutesInput" class="detail-input" type="number" min="0" step="1" />
+          </label>
+          <label>
+            <span class="detail-label" data-i18n="app.detail_device">Device</span>
+            <input id="detailDeviceInput" class="detail-input" type="text" maxlength="80" />
+          </label>
+        </div>
+
+        <div class="toggle-row detail-private-row">
+          <div>
+            <strong data-i18n="app.detail_private">Private session</strong>
+            <span class="hint" data-i18n="app.detail_private_hint"
+              >Hidden from your public page when enabled.</span
+            >
+          </div>
+          <label class="switch" title="Private">
+            <input id="detailPrivateInput" type="checkbox" />
+            <span></span>
+          </label>
+        </div>
+
         <label class="detail-label" for="detailBodyInput" data-i18n="app.detail_body"
           >Details</label
         >
@@ -137,12 +202,18 @@
           Paste or drop images/files here — changes save instantly.
         </p>
         <div id="detailAttachList" class="detail-attach-list"></div>
+        <div class="detail-footer">
+          <p id="detailSaveStatus" class="muted"></p>
+          <button id="detailSaveBtn" type="button" class="primary" data-i18n="app.detail_save">
+            Save
+          </button>
+        </div>
       </aside>
     </div>
 
     <script src="/i18n.js"></script>
     <script src="/common.js"></script>
     <script src="/app.js"></script>
-    <script src="/theme.js?v=20261215e"></script>
+    <script src="/theme.js?v=20261215f"></script>
   </body>
 </html>

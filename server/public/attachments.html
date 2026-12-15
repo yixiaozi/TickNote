@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title data-i18n="attachments.title">Attachments · TickNote Timeline</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#f7f5f2" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("tn_app_theme");
+          if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="/styles.css?v=20261215f" />
+  </head>
+  <body class="app-shell">
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span data-i18n="brand.name">TickNote Timeline</span>
+        </a>
+        <nav class="nav-links">
+          <a href="/app" data-i18n="nav.app">Dashboard</a>
+          <a href="/attachments" class="nav-current" data-i18n="nav.attachments">Attachments</a>
+          <a href="/settings" data-i18n="nav.settings">Settings</a>
+          <label class="lang-switch" data-i18n-aria="lang.label">
+            <span class="visually-hidden" data-i18n="lang.label">Language</span>
+            <select data-locale-select aria-label="Language">
+              <option value="en">English</option>
+              <option value="zh">中文</option>
+            </select>
+          </label>
+          <button type="button" class="icon-btn" id="themeBtn" aria-label="切换深浅色 / Toggle theme">
+            <svg class="ico-sun" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.2" />
+              <path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6" />
+            </svg>
+            <svg class="ico-moon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.6 8.6 0 1 0 10.4 10.4Z" />
+            </svg>
+          </button>
+          <button id="logoutBtn" type="button" class="ghost" data-i18n="nav.logout">
+            Log out
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="page">
+      <header class="topbar">
+        <div>
+          <p class="page-kicker" data-i18n="nav.attachments">Attachments</p>
+          <h1 data-i18n="attachments.heading">Attachment index</h1>
+          <p class="sub" data-i18n="attachments.sub">
+            Browse every file linked to your timeline sessions.
+          </p>
+        </div>
+        <div class="topbar-actions">
+          <button id="refreshBtn" type="button" class="ghost" data-i18n="app.refresh">
+            Refresh
+          </button>
+          <a class="btn soft" href="/app" data-i18n="settings.back">Back to dashboard</a>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="session-toolbar">
+          <label class="session-search-label" for="attachSearch">
+            <span class="visually-hidden" data-i18n="attachments.search_label">Search</span>
+            <input
+              id="attachSearch"
+              type="search"
+              class="session-search"
+              data-i18n-placeholder="attachments.search_ph"
+              placeholder="Search file name or session title…"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <span id="attachCount" class="muted"></span>
+        </div>
+        <p id="attachStatus" class="muted"></p>
+        <div id="attachList" class="attach-index-list"></div>
+      </section>
+    </main>
+
+    <script src="/i18n.js"></script>
+    <script src="/common.js"></script>
+    <script src="/attachments.js"></script>
+    <script src="/theme.js?v=20261215f"></script>
+  </body>
+</html>

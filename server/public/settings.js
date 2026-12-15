@@ -17,12 +17,16 @@ const mcpTokenOnce = document.getElementById("mcpTokenOnce");
 const rotateMcpBtn = document.getElementById("rotateMcpBtn");
 const revokeMcpBtn = document.getElementById("revokeMcpBtn");
 const copyMcpBtn = document.getElementById("copyMcpBtn");
+const tabButtons = [...document.querySelectorAll(".settings-tab[data-tab]")];
+const tabPanels = [...document.querySelectorAll(".settings-panel[data-panel]")];
 
 wireLogout(logoutBtn);
 
 let latestMcpToken = "";
 let lastUser = null;
 let lastTokenOnceKey = "";
+
+const VALID_TABS = new Set(["profile", "public", "mcp", "language"]);
 
 function mcpSnippet(token) {
   const url = `${location.origin}/mcp`;
@@ -37,6 +41,35 @@ function mcpSnippet(token) {
     }
   }
 }`;
+}
+
+function activateTab(tabId, { pushHash = true } = {}) {
+  const next = VALID_TABS.has(tabId) ? tabId : "profile";
+  for (const btn of tabButtons) {
+    const on = btn.dataset.tab === next;
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+  }
+  for (const panel of tabPanels) {
+    const on = panel.dataset.panel === next;
+    panel.classList.toggle("is-active", on);
+    if (on) panel.removeAttribute("hidden");
+    else panel.setAttribute("hidden", "");
+  }
+  if (pushHash) {
+    const hash = `#${next}`;
+    if (location.hash !== hash) {
+      history.replaceState(null, "", hash);
+    }
+  }
+}
+
+function tabFromHash() {
+  const raw = String(location.hash || "")
+    .replace(/^#/, "")
+    .trim()
+    .toLowerCase();
+  return VALID_TABS.has(raw) ? raw : "profile";
 }
 
 function fillForm(user) {
@@ -76,7 +109,16 @@ async function bootstrap() {
   const me = await requireAuthOrRedirect();
   if (!me) return;
   fillForm(me);
+  activateTab(tabFromHash(), { pushHash: false });
 }
+
+for (const btn of tabButtons) {
+  btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+}
+
+window.addEventListener("hashchange", () => {
+  activateTab(tabFromHash(), { pushHash: false });
+});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();

@@ -18,7 +18,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=20261215e" />
+    <link rel="stylesheet" href="/styles.css?v=20261215f" />
   </head>
   <body class="app-shell">
     <header class="site-header">
@@ -29,6 +29,7 @@
         </a>
         <nav class="nav-links">
           <a href="/app" data-i18n="nav.app">Dashboard</a>
+          <a href="/attachments" data-i18n="nav.attachments">Attachments</a>
           <a href="/settings" class="nav-current" data-i18n="nav.settings">Settings</a>
           <label class="lang-switch" data-i18n-aria="lang.label">
             <span class="visually-hidden" data-i18n="lang.label">Language</span>
@@ -64,22 +65,55 @@
         </div>
       </header>
 
-      <form id="settingsForm" class="settings-card">
-        <section class="settings-section">
-          <h2 data-i18n="settings.language_section">Language</h2>
-          <label>
-            <span data-i18n="lang.label">Language</span>
-            <select id="localeSelect" data-locale-select>
-              <option value="en">English</option>
-              <option value="zh">中文</option>
-            </select>
-          </label>
-          <p class="hint" data-i18n="settings.language_hint">
-            Applies to the website UI. Saved in this browser.
-          </p>
-        </section>
+      <form id="settingsForm" class="settings-card settings-tabs-card">
+        <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+          <button
+            type="button"
+            class="settings-tab is-active"
+            role="tab"
+            aria-selected="true"
+            data-tab="profile"
+            data-i18n="settings.tab_profile"
+          >
+            Profile
+          </button>
+          <button
+            type="button"
+            class="settings-tab"
+            role="tab"
+            aria-selected="false"
+            data-tab="public"
+            data-i18n="settings.tab_public"
+          >
+            Public page
+          </button>
+          <button
+            type="button"
+            class="settings-tab"
+            role="tab"
+            aria-selected="false"
+            data-tab="mcp"
+            data-i18n="settings.tab_mcp"
+          >
+            MCP
+          </button>
+          <button
+            type="button"
+            class="settings-tab"
+            role="tab"
+            aria-selected="false"
+            data-tab="language"
+            data-i18n="settings.tab_language"
+          >
+            Language
+          </button>
+        </div>
 
-        <section class="settings-section">
+        <section
+          class="settings-panel is-active"
+          data-panel="profile"
+          role="tabpanel"
+        >
           <h2 data-i18n="settings.profile">Profile</h2>
           <label>
             <span data-i18n="settings.username">Username</span>
@@ -94,21 +128,9 @@
               placeholder="e.g. Alex"
             />
           </label>
-          <label>
-            <span data-i18n="settings.bio">Public subtitle</span>
-            <textarea
-              id="bio"
-              maxlength="280"
-              data-i18n-placeholder="settings.bio_ph"
-              placeholder="Shown under your public page title. Leave empty to hide."
-            ></textarea>
-            <span class="hint" data-i18n="settings.bio_hint"
-              >This line appears under the title on your public page. Leave blank to hide it.</span
-            >
-          </label>
         </section>
 
-        <section class="settings-section">
+        <section class="settings-panel" data-panel="public" role="tabpanel" hidden>
           <h2 data-i18n="settings.public_section">Public page</h2>
           <div class="toggle-row">
             <div>
@@ -135,6 +157,19 @@
               data-i18n-placeholder="settings.public_title_ph"
               placeholder="e.g. Alex’s work timeline"
             />
+          </label>
+          <label>
+            <span data-i18n="settings.bio">Public subtitle</span>
+            <textarea
+              id="bio"
+              maxlength="280"
+              rows="3"
+              data-i18n-placeholder="settings.bio_ph"
+              placeholder="Shown under your public page title. Leave empty to hide."
+            ></textarea>
+            <span class="hint" data-i18n="settings.bio_hint"
+              >This line appears under the title on your public page. Leave blank to hide it.</span
+            >
           </label>
           <div class="toggle-row">
             <div>
@@ -171,7 +206,7 @@
           </p>
         </section>
 
-        <section class="settings-section">
+        <section class="settings-panel" data-panel="mcp" role="tabpanel" hidden>
           <h2 data-i18n="settings.mcp_section">MCP access</h2>
           <p class="hint">
             <span data-i18n="settings.mcp_hint"
@@ -211,6 +246,20 @@
           <p id="mcpTokenOnce" class="ok hidden"></p>
         </section>
 
+        <section class="settings-panel" data-panel="language" role="tabpanel" hidden>
+          <h2 data-i18n="settings.language_section">Language</h2>
+          <label>
+            <span data-i18n="lang.label">Language</span>
+            <select id="localeSelect" data-locale-select>
+              <option value="en">English</option>
+              <option value="zh">中文</option>
+            </select>
+          </label>
+          <p class="hint" data-i18n="settings.language_hint">
+            Applies to the website UI. Saved in this browser.
+          </p>
+        </section>
+
         <section class="settings-section settings-footer">
           <p id="saveError" class="error hidden"></p>
           <p id="saveOk" class="ok hidden" data-i18n="settings.saved">Saved</p>
@@ -229,6 +278,6 @@
     <script src="/i18n.js"></script>
     <script src="/common.js"></script>
     <script src="/settings.js"></script>
-    <script src="/theme.js?v=20261215e"></script>
+    <script src="/theme.js?v=20261215f"></script>
   </body>
 </html>

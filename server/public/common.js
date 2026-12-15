@@ -226,17 +226,42 @@ function renderSessionAttachmentsHtml(session, { publicUsername, authed } = {}) 
  * @param {string} [options.publicUsername] public page owner — enables public attachment URLs
  * @param {boolean} [options.editable] dashboard mode — clickable rows
  * @param {boolean} [options.authed] logged-in image buttons (fetch with token)
+ * @param {string} [options.query] client-side search over note/details/device
+ * @param {number} [options.limit] max rows to render (default 80)
  */
 function renderSessions(container, sessions, countEl, options = {}) {
   if (!container) return;
-  if (countEl) countEl.textContent = t("common.sessions_count", { n: sessions.length });
-  if (!sessions.length) {
-    container.innerHTML = `<div class="muted">${escapeHtml(t("common.no_sessions"))}</div>`;
+  const query = String(options.query || "")
+    .trim()
+    .toLowerCase();
+  let list = Array.isArray(sessions) ? sessions : [];
+  if (query) {
+    list = list.filter((s) =>
+      [s.note, s.details, s.device]
+        .map((v) => String(v || "").toLowerCase())
+        .some((text) => text.includes(query))
+    );
+  }
+  const limit =
+    typeof options.limit === "number" && options.limit > 0
+      ? options.limit
+      : query
+        ? 500
+        : 80;
+  if (countEl) {
+    countEl.textContent = query
+      ? t("common.sessions_filtered", { shown: Math.min(list.length, limit), n: list.length })
+      : t("common.sessions_count", { n: sessions.length });
+  }
+  if (!list.length) {
+    container.innerHTML = `<div class="muted">${escapeHtml(
+      query ? t("common.no_search_results") : t("common.no_sessions")
+    )}</div>`;
     return;
   }
   const { publicUsername, editable, authed } = options;
-  container.innerHTML = sessions
-    .slice(0, 80)
+  container.innerHTML = list
+    .slice(0, limit)
     .map((s) => {
       const details = String(s.details || "").trim();
       const detailsHtml = details
@@ -249,12 +274,17 @@ function renderSessions(container, sessions, countEl, options = {}) {
       const openAttr = editable
         ? ` data-session-id="${escapeHtml(s.id)}" tabindex="0" role="button"`
         : "";
+      const privateBadge = s.isPrivate
+        ? `<span class="session-private-badge">${escapeHtml(
+            t("common.private_badge")
+          )}</span>`
+        : "";
       return `<article class="session${editable ? " session-editable" : ""}${
         details || (s.attachments || []).length ? " has-blog" : ""
-      }"${openAttr}>
+      }${s.isPrivate ? " is-private" : ""}"${openAttr}>
         <div class="meta">${formatClock(s.endedAt || s.startedAt)}</div>
         <div class="mins">${formatDuration(s.minutes)}</div>
-        <div class="note">${escapeHtml(localizeNote(s.note))}${
+        <div class="note">${privateBadge}${escapeHtml(localizeNote(s.note))}${
           s.device
             ? `<div class="meta">${escapeHtml(localizeDevice(s.device))}</div>`
             : ""
