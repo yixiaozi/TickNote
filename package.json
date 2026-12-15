@@ -52,16 +52,12 @@
     "win": {
       "target": [
         {
-          "target": "nsis",
-          "arch": ["x64"]
-        },
-        {
           "target": "portable",
           "arch": ["x64"]
         }
       ],
       "icon": "assets/icon.png",
-      "artifactName": "${productName}-${version}-Windows-${arch}.${ext}"
+      "artifactName": "${productName}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -94,7 +90,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/yixiaozi/ticknote.git"
+    "url": "https://github.com/yixiaozi/TickNote.git"
   },
   "author": "TickNote",
   "license": "MIT",

@@ -3,14 +3,13 @@
   Build TickNote Windows portable exe.
 
 .DESCRIPTION
-  Runs electron-builder (portable). Output directory is configurable.
+  Runs electron-builder (portable). Output is always TickNote.exe.
 
 .PARAMETER OutputDir
   Folder for build artifacts (default: <repo>\dist-out).
 
 .PARAMETER DeployDir
-  Optional. After build, copy the portable exe here as TickNote.exe
-  and TickNote-<version>-Windows-x64.exe.
+  Optional. After build, copy TickNote.exe here.
 
 .PARAMETER SkipInstall
   Skip npm install.
@@ -62,8 +61,6 @@ if (-not $SkipInstall) {
 }
 
 Write-Host "==> electron-builder (portable)"
-# directories.output must be relative to project dir for electron-builder in some versions;
-# pass absolute path — builder accepts it.
 $env:CSC_IDENTITY_AUTO_DISCOVERY = "false"
 npx electron-builder --win portable --publish never `
   --config.electronDist=node_modules/electron/dist `
@@ -71,15 +68,14 @@ npx electron-builder --win portable --publish never `
 
 if ($LASTEXITCODE -ne 0) { throw "electron-builder failed" }
 
-$portableName = "$product-$version-Windows-x64.exe"
-$portablePath = Join-Path $OutputDir $portableName
+$portablePath = Join-Path $OutputDir "$product.exe"
 if (-not (Test-Path $portablePath)) {
-  $portablePath = Get-ChildItem -Path $OutputDir -Filter "$product-*-Windows-x64.exe" |
+  $portablePath = Get-ChildItem -Path $OutputDir -Filter "$product.exe" -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending |
     Select-Object -First 1 -ExpandProperty FullName
 }
 if (-not $portablePath -or -not (Test-Path $portablePath)) {
-  throw "Portable exe not found under $OutputDir"
+  throw "TickNote.exe not found under $OutputDir"
 }
 
 Write-Host ""
@@ -89,18 +85,14 @@ $launchPath = $portablePath
 if ($DeployDir) {
   $DeployDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DeployDir)
   New-Item -ItemType Directory -Force -Path $DeployDir | Out-Null
-  $versioned = Join-Path $DeployDir (Split-Path $portablePath -Leaf)
   $latest = Join-Path $DeployDir "$product.exe"
-  Copy-Item -Force $portablePath $versioned
   Copy-Item -Force $portablePath $latest
   Write-Host "Deployed:"
-  Write-Host "  $versioned"
   Write-Host "  $latest"
   $launchPath = $latest
 }
 
 if (-not $NoLaunch) {
-  # Prefer freshly unpacked build when present — starts faster than the portable stub.
   $unpackedExe = Join-Path $OutputDir "win-unpacked\$product.exe"
   if (Test-Path $unpackedExe) {
     $launchPath = $unpackedExe
