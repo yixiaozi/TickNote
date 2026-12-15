@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -9,13 +9,20 @@
       data-i18n="landing.description"
       content="TickNote is a lightweight desktop time tracker: 1-minute loop countdown, quick notes, cross-device sync, and optional public timeline pages."
     />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://timeline.wangyang.wiki/" />
+    <meta property="og:title" data-i18n="landing.og_title" content="TickNote Timeline — Keep the minute" />
+    <meta
+      property="og:description"
+      data-i18n="landing.og_desc"
+      content="A quiet desktop countdown, a web timeline, and an optional public page."
+    />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <meta name="theme-color" content="#f7f5f2" />
     <script>
-      /* 先定主题，避免首屏闪白 */
       (function () {
         try {
           var t = localStorage.getItem("tn_app_theme");
@@ -23,9 +30,9 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=20261215g" />
+    <link rel="stylesheet" href="/styles.css?v=20261215s" />
   </head>
-  <body>
+  <body class="studio">
     <header class="site-header">
       <div class="site-header-inner">
         <a class="brand" href="/">
@@ -35,7 +42,7 @@
         <nav class="nav-links">
           <a href="#download" data-i18n="nav.download">Download</a>
           <a href="#features" data-i18n="nav.features">Features</a>
-          <a href="#how" data-i18n="nav.how">How it works</a>
+          <a href="/guide" data-i18n="nav.guide">Guide</a>
           <a href="#public" data-i18n="nav.public">Public pages</a>
           <label class="lang-switch" data-i18n-aria="lang.label">
             <span class="visually-hidden" data-i18n="lang.label">Language</span>
@@ -61,9 +68,10 @@
 
     <section class="hero">
       <div class="hero-copy">
-        <h1 data-i18n-html="landing.hero_title">A light countdown that<br />turns spare minutes into notes</h1>
+        <p class="kicker" data-i18n="landing.kicker">A one-minute instrument</p>
+        <h1 data-i18n-html="landing.hero_title">Keep the minute.<br />Leave a note behind.</h1>
         <p data-i18n="landing.hero_body">
-          TickNote runs quietly in a desktop corner with a 1-minute loop. Jot a note, review your day, sync across machines, or share a public stats page with colleagues and friends.
+          TickNote sits in a corner of the desk and loops a quiet 60-second countdown. Each round becomes a line on your timeline — synced across computers, reviewed on the web, and shared only when you decide.
         </p>
         <div class="hero-actions">
           <a
@@ -73,7 +81,7 @@
             >Download for Windows</a
           >
           <a class="btn soft" href="/login#register" data-i18n="landing.cta_start">Get started</a>
-          <a class="btn ghost" href="/app" data-i18n="landing.cta_app">Open dashboard</a>
+          <a class="btn ghost" href="/guide" data-i18n="landing.guide_cta">Open the guide</a>
         </div>
         <div class="hero-meta">
           <div>
@@ -91,7 +99,25 @@
         </div>
       </div>
 
-      <aside class="hero-card">
+      <aside class="instrument" aria-hidden="false">
+        <div class="instrument-top">
+          <div class="minute-ring" data-minute-ring>
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="ring-track" cx="60" cy="60" r="52" />
+              <circle class="ring-value" cx="60" cy="60" r="52" transform="rotate(-90 60 60)" />
+            </svg>
+            <div class="ring-readout">
+              <strong data-ring-sec>00</strong>
+              <span data-i18n="landing.ring_label">this minute</span>
+            </div>
+          </div>
+          <div class="instrument-copy">
+            <p class="instrument-live" data-live-minute>00:00:00</p>
+            <p class="hint" data-i18n="landing.preview_hint">
+              Desktop records time; the website handles sync, stats, and public pages.
+            </p>
+          </div>
+        </div>
         <div class="preview-window">
           <div class="preview-titlebar">
             <span data-i18n="landing.preview_title">Time stats · 2 PM</span>
@@ -115,63 +141,20 @@
             </div>
           </div>
         </div>
-        <p class="hint" style="margin: 14px 0 0" data-i18n="landing.preview_hint">
-          Desktop records time; the website handles sync, stats, and public pages.
-        </p>
       </aside>
     </section>
 
-    <section class="section" id="download">
+    <section class="section" id="rhythm">
       <div class="section-head">
         <div>
-          <h2 data-i18n="landing.download_title">Download TickNote</h2>
-          <p class="sub" data-i18n="landing.download_sub">
-            Portable Windows app — no installer. Sync with this website after you sign in.
+          <h2 data-i18n="landing.score_title">Twenty-four doors in a day</h2>
+          <p class="sub" data-i18n="landing.score_sub">
+            The desktop app asks, once a minute, what this hour is becoming. The marked column is the hour you are in.
           </p>
         </div>
       </div>
-      <div class="download-grid">
-        <article class="download-card">
-          <span class="tag" data-i18n="landing.tag_windows">Windows</span>
-          <h3 data-i18n="landing.download_win_title">TickNote.exe</h3>
-          <p data-i18n="landing.download_win_body">
-            Latest portable build for Windows x64. Run it directly; pick a data folder on first launch.
-          </p>
-          <div class="download-actions">
-            <a
-              class="btn primary"
-              href="https://github.com/yixiaozi/TickNote/releases/latest/download/TickNote.exe"
-              data-i18n="landing.download_win_btn"
-              >Download TickNote.exe</a
-            >
-            <a
-              class="btn ghost"
-              href="https://github.com/yixiaozi/TickNote/releases/latest"
-              target="_blank"
-              rel="noopener"
-              data-i18n="landing.download_releases"
-              >All releases</a
-            >
-          </div>
-        </article>
-        <article class="download-card">
-          <span class="tag" data-i18n="landing.tag_source">Open source</span>
-          <h3 data-i18n="landing.download_src_title">GitHub</h3>
-          <p data-i18n="landing.download_src_body">
-            Source code, issues, and release notes live on GitHub.
-          </p>
-          <div class="download-actions">
-            <a
-              class="btn soft"
-              href="https://github.com/yixiaozi/TickNote"
-              target="_blank"
-              rel="noopener"
-              data-i18n="landing.download_src_btn"
-              >View repository</a
-            >
-          </div>
-        </article>
-      </div>
+      <div class="hour-score" data-hour-score></div>
+      <div class="hour-labels" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>23</span></div>
     </section>
 
     <section class="section" id="features">
@@ -210,12 +193,92 @@
         <article class="feature">
           <span class="tag" data-i18n="landing.tag_web">Web</span>
           <h3 data-i18n="landing.f6_title">Dashboard &amp; settings</h3>
-          <p data-i18n="landing.f6_body">Review charts and device breakdowns on the web, and set display name, bio, and public-page visibility.</p>
+          <p data-i18n="landing.f6_body">On the web: streak, a twenty-week rhythm map, search, edit, attachments, and CSV or JSON export.</p>
         </article>
-        <article class="feature">
+        <article class="feature feature-wide">
           <span class="tag" data-i18n="landing.tag_mcp">MCP</span>
           <h3 data-i18n="landing.f7_title">Timeline API for AI</h3>
           <p data-i18n-html="landing.f7_body">Create a token in Settings, then connect <code>/mcp</code> to Cursor and similar clients to query stats and notes.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="doors">
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="landing.platforms_title">One account, several doors</h2>
+          <p class="sub" data-i18n="landing.platforms_sub">Record on the desktop. Read, edit, and export on the web.</p>
+        </div>
+      </div>
+      <div class="door-grid">
+        <article class="door">
+          <span class="door-index">01</span>
+          <h3 data-i18n="landing.p_win_title">Windows, portable</h3>
+          <p data-i18n="landing.p_win_body">TickNote.exe runs without an installer. On first launch, choose the folder that holds your notes.</p>
+        </article>
+        <article class="door">
+          <span class="door-index">02</span>
+          <h3 data-i18n="landing.p_web_title">Web dashboard</h3>
+          <p data-i18n="landing.p_web_body">Any browser, including your phone. Search the timeline, edit a block, and see the shape of the week.</p>
+        </article>
+        <article class="door">
+          <span class="door-index">03</span>
+          <h3 data-i18n="landing.p_share_title">Public, if you ask</h3>
+          <p data-i18n="landing.p_share_body">Off by default. Turn it on in Settings and the address is /your-name/public. A single session can stay private.</p>
+        </article>
+        <article class="door">
+          <span class="door-index">04</span>
+          <h3 data-i18n="landing.p_mcp_title">An API for your AI</h3>
+          <p data-i18n="landing.p_mcp_body">Settings can mint a token. Point Cursor or a similar client at /mcp when you want a model to read your timeline.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="download">
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="landing.download_title">Download TickNote</h2>
+          <p class="sub" data-i18n="landing.download_sub">
+            Portable Windows app — no installer. Sync with this website after you sign in.
+          </p>
+        </div>
+      </div>
+      <div class="download-grid">
+        <article class="download-card">
+          <span class="tag" data-i18n="landing.tag_windows">Windows</span>
+          <h3 data-i18n="landing.download_win_title">TickNote.exe</h3>
+          <p data-i18n="landing.download_win_body">
+            Latest portable build for Windows x64. Run it directly; pick a data folder on first launch.
+          </p>
+          <div class="download-actions">
+            <a
+              class="btn primary"
+              href="https://github.com/yixiaozi/TickNote/releases/latest/download/TickNote.exe"
+              data-i18n="landing.download_win_btn"
+              >Download TickNote.exe</a
+            >
+            <a
+              class="btn ghost"
+              href="https://github.com/yixiaozi/TickNote/releases/latest"
+              target="_blank"
+              rel="noopener"
+              data-i18n="landing.download_releases"
+              >All releases</a
+            >
+          </div>
+        </article>
+        <article class="download-card">
+          <span class="tag" data-i18n="landing.tag_sync">Sync</span>
+          <h3>timeline.wangyang.wiki</h3>
+          <p data-i18n="landing.step2_body">
+            Open TickNote → Settings → Sync, enter the server URL, and log in with the same account.
+          </p>
+          <div class="download-actions">
+            <button type="button" class="btn soft" data-copy="https://timeline.wangyang.wiki" data-i18n="landing.copy_url">
+              Copy sync URL
+            </button>
+            <a class="btn ghost" href="/login#register" data-i18n="nav.register">Sign up free</a>
+          </div>
         </article>
       </div>
     </section>
@@ -243,6 +306,48 @@
       </div>
     </section>
 
+    <section class="section guide-band" id="field-guide">
+      <div>
+        <p class="kicker" data-i18n="nav.guide">Guide</p>
+        <h2 data-i18n="landing.guide_band_title">A short field guide</h2>
+        <p data-i18n="landing.guide_band_body">
+          Install, sync URL, privacy rules, and the MCP snippet — written in one place.
+        </p>
+      </div>
+      <a class="btn primary" href="/guide" data-i18n="landing.guide_cta">Open the guide</a>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="landing.faq_title">Before you install</h2>
+          <p class="sub" data-i18n="landing.faq_sub">Short answers. The guide has the rest.</p>
+        </div>
+      </div>
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary data-i18n="landing.faq_q1">Does it need an installer?</summary>
+          <p data-i18n="landing.faq_a1">No. Download TickNote.exe and run it. The first launch asks where to keep your data.</p>
+        </details>
+        <details class="faq-item">
+          <summary data-i18n="landing.faq_q2">Where do the notes live?</summary>
+          <p data-i18n="landing.faq_a2">In the folder you choose. After you sign in, this website merges devices by update time. The desktop copy remains yours.</p>
+        </details>
+        <details class="faq-item">
+          <summary data-i18n="landing.faq_q3">Is the public page on by default?</summary>
+          <p data-i18n="landing.faq_a3">No. Nothing is public until you turn the switch on. You can also mark one session private so it never appears there.</p>
+        </details>
+        <details class="faq-item">
+          <summary data-i18n="landing.faq_q4">Can an AI read my notes?</summary>
+          <p data-i18n="landing.faq_a4">Only after you create a token in Settings and connect a client yourself. No token, no channel.</p>
+        </details>
+        <details class="faq-item">
+          <summary data-i18n="landing.faq_q5">Can I use it on a phone?</summary>
+          <p data-i18n="landing.faq_a5">Open the dashboard in the phone browser to review and edit. The minute-by-minute capture is the desktop app’s job.</p>
+        </details>
+      </div>
+    </section>
+
     <section class="section" id="public">
       <div class="section-head">
         <div>
@@ -259,6 +364,8 @@
       <div>
         <a href="#download" data-i18n="nav.download">Download</a>
         ·
+        <a href="/guide" data-i18n="nav.guide">Guide</a>
+        ·
         <a href="https://github.com/yixiaozi/TickNote" target="_blank" rel="noopener">GitHub</a>
         ·
         <a href="/login" data-i18n="nav.login">Log in</a>
@@ -267,9 +374,10 @@
       </div>
     </footer>
 
-    <script src="/i18n.js"></script>
-    <script src="/common.js"></script>
-    <script src="/landing.js"></script>
-    <script src="/theme.js?v=20261215g"></script>
+    <script src="/i18n.js?v=20261215s"></script>
+    <script src="/common.js?v=20261215s"></script>
+    <script src="/studio.js?v=20261215s"></script>
+    <script src="/landing.js?v=20261215s"></script>
+    <script src="/theme.js?v=20261215s"></script>
   </body>
 </html>

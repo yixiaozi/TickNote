@@ -4,9 +4,19 @@ async function loadMeta() {
     const users = document.getElementById("metaUsers");
     const sessions = document.getElementById("metaSessions");
     const pub = document.getElementById("metaPublic");
-    if (users) users.textContent = String(meta.users ?? 0);
-    if (sessions) sessions.textContent = String(meta.sessions ?? 0);
-    if (pub) pub.textContent = String(meta.publicUsers ?? 0);
+    const count = window.TickNoteStudio && window.TickNoteStudio.countUp;
+    if (users) {
+      if (count) count(users, meta.users ?? 0);
+      else users.textContent = String(meta.users ?? 0);
+    }
+    if (sessions) {
+      if (count) count(sessions, meta.sessions ?? 0);
+      else sessions.textContent = String(meta.sessions ?? 0);
+    }
+    if (pub) {
+      if (count) count(pub, meta.publicUsers ?? 0);
+      else pub.textContent = String(meta.publicUsers ?? 0);
+    }
   } catch {
     /* ignore */
   }

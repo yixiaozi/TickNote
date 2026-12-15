@@ -18,9 +18,9 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=20261215e" />
+    <link rel="stylesheet" href="/styles.css?v=20261215s" />
   </head>
-  <body class="app-shell">
+  <body class="app-shell studio">
     <header class="site-header">
       <div class="site-header-inner">
         <a class="brand" href="/">
@@ -29,6 +29,7 @@
         </a>
         <nav class="nav-links">
           <a href="/" data-i18n="nav.home_intro">Overview</a>
+          <a href="/guide" data-i18n="nav.guide">Guide</a>
           <label class="lang-switch" data-i18n-aria="lang.label">
             <span class="visually-hidden" data-i18n="lang.label">Language</span>
             <select data-locale-select aria-label="Language">
@@ -50,7 +51,23 @@
       </div>
     </header>
 
-    <div class="auth-wrap">
+    <div class="auth-stage">
+      <aside class="auth-aside">
+        <p class="kicker" data-i18n="login.aside_kicker">Sync address</p>
+        <h2 data-i18n="login.aside_title">The same minute, on every machine.</h2>
+        <p data-i18n="login.aside_body">
+          In the desktop app open Settings → Sync, paste the address, and sign in with this account.
+        </p>
+        <p><code>https://timeline.wangyang.wiki</code></p>
+        <button
+          type="button"
+          class="btn ghost"
+          data-copy="https://timeline.wangyang.wiki"
+          data-i18n="landing.copy_url"
+        >
+          Copy sync URL
+        </button>
+      </aside>
       <form id="authForm" class="auth-card">
         <div class="brand-inline">
           <span class="brand-mark" aria-hidden="true"></span>
@@ -96,9 +113,10 @@
       </form>
     </div>
 
-    <script src="/i18n.js"></script>
-    <script src="/common.js"></script>
-    <script src="/login.js"></script>
-    <script src="/theme.js?v=20261215e"></script>
+    <script src="/i18n.js?v=20261215s"></script>
+    <script src="/common.js?v=20261215s"></script>
+    <script src="/studio.js?v=20261215s"></script>
+    <script src="/login.js?v=20261215s"></script>
+    <script src="/theme.js?v=20261215s"></script>
   </body>
 </html>

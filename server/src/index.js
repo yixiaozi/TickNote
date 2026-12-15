@@ -983,6 +983,7 @@ app.get("/app", (_req, res) => sendPage(res, "app.html"));
 app.get("/settings", (_req, res) => sendPage(res, "settings.html"));
 app.get("/attachments", (_req, res) => sendPage(res, "attachments.html"));
 app.get("/login", (_req, res) => sendPage(res, "login.html"));
+app.get("/guide", (_req, res) => sendPage(res, "guide.html"));
 app.get("/:username/public", (req, res, next) => {
   const username = String(req.params.username || "");
   if (
@@ -992,6 +993,7 @@ app.get("/:username/public", (req, res, next) => {
       "settings",
       "attachments",
       "login",
+      "guide",
       "mcp",
       "assets",
       "css",

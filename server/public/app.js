@@ -31,10 +31,23 @@ const detailPanel = document.querySelector(".detail-panel");
 wireLogout(logoutBtn);
 
 const STATS_FOLD_KEY = "tn_stats_collapsed";
+const RANGE_KEY = "tn_dash_range";
+const STATS_MAX_MINUTES = 10 * 60;
+
+const insightCards = document.getElementById("insightCards");
+const rangeSwitch = document.getElementById("rangeSwitch");
+const heatmap = document.getElementById("heatmap");
+const dayFilterNote = document.getElementById("dayFilterNote");
+const exportCsvBtn = document.getElementById("exportCsvBtn");
+const exportJsonBtn = document.getElementById("exportJsonBtn");
+const exportStatus = document.getElementById("exportStatus");
 
 let lastMe = null;
 let lastSummary = null;
 let lastSessions = null;
+let activeRange = "all";
+/** @type {string | null} */
+let selectedDay = null;
 /** @type {string | null} */
 let detailSessionId = null;
 let detailAttachments = [];
@@ -79,8 +92,208 @@ function initStatsFold() {
   applyStatsFold(collapsed);
 }
 
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function dayKey(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function addDays(date, n) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
+function mondayOf(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
+
+function sessionDate(session) {
+  const d = new Date(session.endedAt || session.startedAt || session.updatedAt || "");
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function summarizeSessions(sessions) {
+  const byDay = new Map();
+  const byDevice = new Map();
+  const byHour = Array.from({ length: 24 }, () => 0);
+  let totalMinutes = 0;
+  let totalSessions = 0;
+  for (const session of sessions) {
+    const minutes = Number(session.minutes) || 0;
+    if (minutes <= 0 || minutes > STATS_MAX_MINUTES) continue;
+    totalMinutes += minutes;
+    totalSessions += 1;
+    const when = sessionDate(session);
+    if (when) {
+      const key = dayKey(when);
+      byDay.set(key, (byDay.get(key) || 0) + minutes);
+      byHour[when.getHours()] += minutes;
+    }
+    const device = session.device || "";
+    byDevice.set(device, (byDevice.get(device) || 0) + minutes);
+  }
+  const round = (n) => Math.round(n * 10) / 10;
+  return {
+    totalSessions,
+    totalMinutes: round(totalMinutes),
+    averageMinutes: totalSessions ? round(totalMinutes / totalSessions) : 0,
+    activeDays: byDay.size,
+    days: [...byDay.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, minutes]) => ({ date, minutes: round(minutes) })),
+    devices: [...byDevice.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([device, minutes]) => ({ device, minutes: round(minutes) })),
+    hours: byHour.map((minutes, hour) => ({ hour, minutes: round(minutes) })),
+    byDay,
+  };
+}
+
+function readRange() {
+  try {
+    const saved = localStorage.getItem(RANGE_KEY);
+    if (saved === "today" || saved === "7d" || saved === "30d" || saved === "all") {
+      return saved;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "all";
+}
+
+function visibleSessions() {
+  const all = lastSessions || [];
+  if (selectedDay) {
+    return all.filter((session) => {
+      const when = sessionDate(session);
+      return when && dayKey(when) === selectedDay;
+    });
+  }
+  const startToday = new Date();
+  startToday.setHours(0, 0, 0, 0);
+  let from = null;
+  if (activeRange === "today") from = startToday;
+  else if (activeRange === "7d") from = addDays(startToday, -6);
+  else if (activeRange === "30d") from = addDays(startToday, -29);
+  if (!from) return all;
+  return all.filter((session) => {
+    const when = sessionDate(session);
+    return when && when >= from;
+  });
+}
+
+function searchedSessions(list) {
+  const query = String(searchQuery || "").trim().toLowerCase();
+  if (!query) return list;
+  return list.filter((session) =>
+    [session.note, session.details, session.device]
+      .map((value) => String(value || "").toLowerCase())
+      .some((text) => text.includes(query))
+  );
+}
+
+function heatLevel(minutes) {
+  if (minutes <= 0) return 0;
+  if (minutes < 30) return 1;
+  if (minutes < 90) return 2;
+  if (minutes < 180) return 3;
+  return 4;
+}
+
+function streakDays(byDay) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  let cursor = byDay.has(dayKey(today)) ? today : addDays(today, -1);
+  let count = 0;
+  while (byDay.has(dayKey(cursor))) {
+    count += 1;
+    cursor = addDays(cursor, -1);
+  }
+  return count;
+}
+
+function syncRangeUi() {
+  rangeSwitch?.querySelectorAll("[data-range]").forEach((button) => {
+    const on = !selectedDay && button.getAttribute("data-range") === activeRange;
+    button.classList.toggle("is-active", on);
+    button.setAttribute("aria-selected", on ? "true" : "false");
+  });
+}
+
+function paintInsights() {
+  if (!insightCards) return;
+  const summary = summarizeSessions(lastSessions || []);
+  const today = dayKey(new Date());
+  const weekStart = dayKey(mondayOf(new Date()));
+  let weekMinutes = 0;
+  for (const [date, minutes] of summary.byDay) {
+    if (date >= weekStart && date <= today) weekMinutes += minutes;
+  }
+  const peak = summary.hours.reduce(
+    (best, hour) => (!best || hour.minutes > best.minutes ? hour : best),
+    null
+  );
+  const cards = [
+    [t("app.insight_today"), formatDuration(summary.byDay.get(today) || 0)],
+    [t("app.insight_week"), formatDuration(weekMinutes)],
+    [t("app.insight_streak"), t("app.insight_streak_value", { n: streakDays(summary.byDay) })],
+    [
+      t("app.insight_peak"),
+      peak && peak.minutes > 0
+        ? t("app.insight_peak_value", {
+            h: pad2(peak.hour),
+            m: formatDuration(peak.minutes),
+          })
+        : t("common.dash"),
+    ],
+  ];
+  insightCards.innerHTML = cards
+    .map(
+      ([label, value]) =>
+        `<article class="card insight-card"><div class="label">${escapeHtml(label)}</div><div class="value">${escapeHtml(value)}</div></article>`
+    )
+    .join("");
+}
+
+function paintHeatmap() {
+  if (!heatmap) return;
+  const byDay = summarizeSessions(lastSessions || []).byDay;
+  const todayKey = dayKey(new Date());
+  const start = addDays(mondayOf(new Date()), -19 * 7);
+  const cells = [];
+  for (let i = 0; i < 20 * 7; i += 1) {
+    const date = addDays(start, i);
+    const key = dayKey(date);
+    const future = key > todayKey;
+    const minutes = future ? 0 : byDay.get(key) || 0;
+    const level = future ? 0 : heatLevel(minutes);
+    const tip = future ? "" : t("app.heat_tip", { date: key, time: formatDuration(minutes) });
+    cells.push(
+      `<button type="button" class="heat-cell${selectedDay === key ? " is-selected" : ""}${future ? " is-future" : ""}" data-day="${key}" data-level="${level}" ${future ? "disabled" : ""} title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip || key)}"></button>`
+    );
+  }
+  heatmap.innerHTML = cells.join("");
+  if (!dayFilterNote) return;
+  if (!selectedDay) {
+    dayFilterNote.classList.add("hidden");
+    dayFilterNote.innerHTML = "";
+    return;
+  }
+  dayFilterNote.classList.remove("hidden");
+  dayFilterNote.innerHTML = `<span>${escapeHtml(t("app.day_filter", { date: selectedDay }))}</span> <button type="button" class="ghost" id="clearDayBtn">${escapeHtml(t("app.day_clear"))}</button>`;
+  document.getElementById("clearDayBtn")?.addEventListener("click", () => {
+    selectedDay = null;
+    paintDashboard();
+  });
+}
+
 function paintSessions() {
-  renderSessions(sessionList, lastSessions || [], sessionCount, {
+  renderSessions(sessionList, visibleSessions(), sessionCount, {
     editable: true,
     authed: true,
     query: searchQuery,
@@ -90,15 +303,20 @@ function paintSessions() {
 }
 
 function paintDashboard() {
-  renderSummaryCards(summaryCards, lastSummary);
-  renderBars(dayChart, lastSummary.days.slice(-21).reverse(), "date", "minutes");
+  const summary = summarizeSessions(visibleSessions());
+  lastSummary = summary;
+  renderSummaryCards(summaryCards, summary);
+  renderBars(dayChart, summary.days.slice(-21).reverse(), "date", "minutes");
   renderBars(
     hourChart,
-    lastSummary.hours.filter((h) => h.minutes > 0),
+    summary.hours.filter((h) => h.minutes > 0),
     "hour",
     "minutes"
   );
-  renderBars(deviceChart, lastSummary.devices, "device", "minutes");
+  renderBars(deviceChart, summary.devices, "device", "minutes");
+  paintInsights();
+  paintHeatmap();
+  syncRangeUi();
   paintSessions();
 }
 
@@ -136,12 +354,9 @@ async function loadDashboard() {
     publicLink.classList.add("hidden");
   }
 
-  const [summary, sessionsPayload] = await Promise.all([
-    api("/api/stats/summary"),
-    api("/api/sessions"),
-  ]);
-  lastSummary = summary;
+  const sessionsPayload = await api("/api/sessions");
   lastSessions = sessionsPayload.sessions || [];
+  activeRange = readRange();
   paintDashboard();
 
   const hash = String(location.hash || "");
@@ -482,8 +697,109 @@ detailPanel?.addEventListener("drop", (event) => {
   }
 });
 
+function downloadText(filename, text, mime) {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function csvCell(value) {
+  let text = String(value ?? "");
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+function exportRows() {
+  return searchedSessions(visibleSessions());
+}
+
+function noteExport(rows) {
+  if (!exportStatus) return;
+  exportStatus.textContent = rows.length
+    ? t("app.export_done", { n: rows.length })
+    : t("app.export_empty");
+}
+
+function exportCsv() {
+  const rows = exportRows();
+  noteExport(rows);
+  if (!rows.length) return;
+  const header = ["started_at", "ended_at", "minutes", "note", "details", "device", "private"];
+  const lines = [header.join(",")];
+  for (const session of rows) {
+    lines.push(
+      [
+        session.startedAt || "",
+        session.endedAt || "",
+        session.minutes ?? "",
+        session.note || "",
+        session.details || "",
+        session.device || "",
+        session.isPrivate ? "1" : "0",
+      ]
+        .map(csvCell)
+        .join(",")
+    );
+  }
+  const stamp = dayKey(new Date());
+  downloadText(`ticknote-${stamp}.csv`, `\uFEFF${lines.join("\n")}`, "text/csv;charset=utf-8");
+}
+
+function exportJson() {
+  const rows = exportRows();
+  noteExport(rows);
+  if (!rows.length) return;
+  const stamp = dayKey(new Date());
+  downloadText(
+    `ticknote-${stamp}.json`,
+    JSON.stringify(rows, null, 2),
+    "application/json"
+  );
+}
+
+rangeSwitch?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-range]");
+  if (!button) return;
+  activeRange = button.getAttribute("data-range") || "all";
+  selectedDay = null;
+  try {
+    localStorage.setItem(RANGE_KEY, activeRange);
+  } catch {
+    /* ignore */
+  }
+  if (exportStatus) exportStatus.textContent = "";
+  paintDashboard();
+});
+
+heatmap?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-day]");
+  if (!button || button.disabled) return;
+  const day = button.getAttribute("data-day");
+  selectedDay = selectedDay === day ? null : day;
+  if (exportStatus) exportStatus.textContent = "";
+  paintDashboard();
+});
+
+exportCsvBtn?.addEventListener("click", exportCsv);
+exportJsonBtn?.addEventListener("click", exportJson);
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && detailSessionId) flushAndCloseDetail();
+  if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable) {
+    return;
+  }
+  if (detailSessionId) return;
+  event.preventDefault();
+  sessionSearch?.focus();
 });
 
 window.addEventListener("ticknote:localechange", rerenderCached);
