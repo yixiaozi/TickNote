@@ -9,6 +9,7 @@
   var TZ = "Asia/Shanghai";
   var LS_LANG = "tn_public_lang";
   var LS_THEME = "tn_public_theme";
+  var LS_DAY_ORDER = "tn_public_day_order";
 
   var WEEK_ZH = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
   var WEEK_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -49,7 +50,12 @@
       sTotal: "累计记录",
       sSessions: "记录条数",
       sDays: "记录天数",
-      sAvg: "平均每条",
+      sAvg: "平均每条（除睡眠）",
+      sAvgDay: "平均每天（除睡眠）",
+      sWords: "总字数",
+      sAvgTitle: "平均标题长度",
+      sDetails: "详细备注个数",
+      sAttachments: "附件个数",
       sDevices: "记录来源",
       untitled: "未记录内容",
       images: function (n) {
@@ -68,9 +74,13 @@
       langBtn: "EN",
       langAria: "Switch to English",
       themeAria: "切换深浅色",
+      homeDay: "回到今天",
       calBtnIdle: "选择日期",
       calBtnLabel: function (m, d) {
         return m + "月" + d + "日";
+      },
+      dayBarLabel: function (m, d, week) {
+        return m + "月" + d + "日 " + week;
       },
       calMonth: function (y, m) {
         return y + "年" + m + "月";
@@ -104,6 +114,10 @@
       newestHint: "已经是最新的一天",
       oldestHint: "已经是最早的一天",
       swipeHint: "左右滑动切换日期 · 左新右早",
+      sortAsc: "正序",
+      sortDesc: "倒序",
+      sortAscAria: "当前正序（早→晚），点击改为倒序",
+      sortDescAria: "当前倒序（晚→早），点击改为正序",
       dayOf: function (i, n) {
         return i + " / " + n;
       },
@@ -140,7 +154,12 @@
       sTotal: "Total time",
       sSessions: "Records",
       sDays: "Active days",
-      sAvg: "Average",
+      sAvg: "Avg / record (ex. sleep)",
+      sAvgDay: "Avg / day (ex. sleep)",
+      sWords: "Total characters",
+      sAvgTitle: "Avg title length",
+      sDetails: "With details",
+      sAttachments: "Attachments",
       sDevices: "Devices",
       untitled: "No note",
       images: function (n) {
@@ -159,9 +178,13 @@
       langBtn: "中",
       langAria: "切换到中文",
       themeAria: "Toggle dark mode",
+      homeDay: "Back to today",
       calBtnIdle: "Pick a date",
       calBtnLabel: function (m, d) {
         return MON_EN[m - 1] + " " + d;
+      },
+      dayBarLabel: function (m, d, week) {
+        return MON_EN[m - 1] + " " + d + " · " + week;
       },
       calMonth: function (y, m) {
         return MON_EN[m - 1] + " " + y;
@@ -196,6 +219,10 @@
       newestHint: "This is the latest day",
       oldestHint: "This is the earliest day",
       swipeHint: "Swipe: newer ← → earlier",
+      sortAsc: "Oldest",
+      sortDesc: "Newest",
+      sortAscAria: "Oldest first. Tap for newest first",
+      sortDescAria: "Newest first. Tap for oldest first",
       dayOf: function (i, n) {
         return i + " / " + n;
       },
@@ -223,6 +250,9 @@
   if (storedLang === "zh" || storedLang === "en") {
     locale = storedLang;
   }
+
+  // desc = 晚→早（默认）；asc = 早→晚
+  var dayOrder = readLS(LS_DAY_ORDER) === "asc" ? "asc" : "desc";
 
   function L() {
     return TEXT[locale];
@@ -403,12 +433,15 @@
     statsToggleLabel: document.getElementById("statsToggleLabel"),
     statsPanel: document.getElementById("statsPanel"),
     dayBar: document.getElementById("dayBar"),
-    dayNav: document.getElementById("dayNav"),
+    dayLabel: document.getElementById("dayLabel"),
+    dayLabelBtn: document.getElementById("dayLabelBtn"),
+    homeDayBtn: document.getElementById("homeDayBtn"),
     prevDayBtn: document.getElementById("prevDayBtn"),
     nextDayBtn: document.getElementById("nextDayBtn"),
     timeline: document.getElementById("timeline"),
     dayStage: document.getElementById("dayStage"),
     footNote: document.getElementById("footNote"),
+    brandLink: document.getElementById("brandLink"),
     brandText: document.getElementById("brandText"),
     langBtn: document.getElementById("langBtn"),
     themeBtn: document.getElementById("themeBtn"),
@@ -416,8 +449,6 @@
     metaDesc: document.getElementById("metaDesc"),
     ogTitle: document.getElementById("ogTitle"),
     ogDesc: document.getElementById("ogDesc"),
-    calBtn: document.getElementById("calBtn"),
-    calBtnLabel: document.getElementById("calBtnLabel"),
     calSheet: document.getElementById("calSheet"),
     calScrim: document.getElementById("calScrim"),
     calPanel: document.getElementById("calPanel"),
@@ -581,8 +612,129 @@
     applyStatsButton();
   }
 
+  function isSleepSession(s) {
+    var tags = Array.isArray(s.tags) ? s.tags : [];
+    for (var i = 0; i < tags.length; i += 1) {
+      if (/睡觉|睡眠|sleep/i.test(String(tags[i] || ""))) return true;
+    }
+    var note = String(s.note || "");
+    if (/睡觉|睡眠|午睡|sleep/i.test(note)) return true;
+    return false;
+  }
+
+  function charCount(text) {
+    return String(text || "").replace(/\s+/g, "").length;
+  }
+
+  function sessionTitleText(s) {
+    var note = String(s.note || "").trim();
+    if (!note || note === "未命名" || /^untitled$/i.test(note)) return "";
+    return note;
+  }
+
+  // 去掉时间块导入塞进 details 的「原类别: …」，以及过短的事件内容回声
+  function meaningfulDetails(s) {
+    var raw = cleanDetails(s && s.details, s && s.note);
+    if (!raw) return "";
+    var lines = raw.split(/\n/);
+    var kept = [];
+    for (var i = 0; i < lines.length; i += 1) {
+      var ln = String(lines[i] || "").trim();
+      if (!ln) continue;
+      if (/^原类别\s*[:：]/.test(ln)) continue;
+      kept.push(ln);
+    }
+    var text = kept.join("\n").trim();
+    // 真正写过的详细备注通常更长；短词（吃饭/读书/TownShip）不算
+    if (charCount(text) < 12) return "";
+    return text;
+  }
+
+  function buildContentStats(sessions) {
+    var list = sessions || [];
+    var words = 0;
+    var titleLen = 0;
+    var titleN = 0;
+    var detailsN = 0;
+    var attachN = 0;
+    var awakeMins = 0;
+    var awakeN = 0;
+    var awakeDays = new Map();
+
+    list.forEach(function (s) {
+      if (!s || s.deleted) return;
+      var title = sessionTitleText(s);
+      var details = meaningfulDetails(s);
+      words += charCount(title) + charCount(details);
+      if (title) {
+        titleLen += charCount(title);
+        titleN += 1;
+      }
+      if (details) detailsN += 1;
+      var atts = Array.isArray(s.attachments) ? s.attachments : [];
+      attachN += atts.length;
+
+      if (isSleepSession(s)) return;
+      var mins = Number(s.minutes) || 0;
+      if (mins <= 0) return;
+      awakeMins += mins;
+      awakeN += 1;
+      var key = dayKey(s.startedAt || sessionWhen(s));
+      if (key) awakeDays.set(key, true);
+    });
+
+    return {
+      words: words,
+      avgTitle: titleN ? Math.round((titleLen / titleN) * 10) / 10 : 0,
+      detailsN: detailsN,
+      attachN: attachN,
+      avgAwake: awakeN ? Math.round((awakeMins / awakeN) * 10) / 10 : 0,
+      avgDayAwake: awakeDays.size
+        ? Math.round((awakeMins / awakeDays.size) * 10) / 10
+        : 0,
+    };
+  }
+
+  function formatPieces(n) {
+    var v = Math.round(Number(n) || 0);
+    if (locale === "zh") return v + " 个";
+    return String(v);
+  }
+
+  function formatChars(n) {
+    var v = Math.round((Number(n) || 0) * 10) / 10;
+    if (locale !== "zh") return String(Math.round(v));
+    if (Math.abs(v - Math.round(v)) < 0.05) return Math.round(v) + " 字";
+    return v.toFixed(1) + " 字";
+  }
+
+  function formatWanChars(n) {
+    var v = Math.round(Number(n) || 0);
+    if (locale !== "zh") {
+      if (v >= 10000) return (v / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+      return String(v);
+    }
+    if (v >= 10000) return (v / 10000).toFixed(2) + "万字";
+    return v + "字";
+  }
+
+  function renderStatCells(items) {
+    return items
+      .map(function (s) {
+        return (
+          '<div class="stat"><span class="stat-v">' +
+          escapeHtml(s[0]) +
+          '</span><span class="stat-k">' +
+          escapeHtml(s[1]) +
+          "</span></div>"
+        );
+      })
+      .join("");
+  }
+
   function renderStats() {
     var sum = state.summary || {};
+    var extra = buildContentStats(state.sessions);
     var devices = showPublicDevices() ? (sum.devices || []).slice(0, 6) : [];
     var total = Number(sum.totalMinutes) || 0;
     var max = devices.reduce(function (m, d) {
@@ -590,24 +742,24 @@
     }, 0.1);
 
     var html =
-      '<h2 class="panel-title">' + escapeHtml(L().statsTitle) + "</h2>" +
+      '<h2 class="panel-title">' +
+      escapeHtml(L().statsTitle) +
+      "</h2>" +
       '<div class="stat-grid">' +
-      [
+      renderStatCells([
         [dur(sum.totalMinutes || 0), L().sTotal],
         [String(sum.totalSessions || 0), L().sSessions],
-        [String(sum.activeDays || 0) + (locale === "zh" ? " 天" : " d"), L().sDays],
-        [dur(sum.averageMinutes || 0), L().sAvg],
-      ]
-        .map(function (s) {
-          return (
-            '<div class="stat"><span class="stat-v">' +
-            escapeHtml(s[0]) +
-            '</span><span class="stat-k">' +
-            escapeHtml(s[1]) +
-            "</span></div>"
-          );
-        })
-        .join("") +
+        [dur(extra.avgDayAwake), L().sAvgDay],
+        [dur(extra.avgAwake), L().sAvg],
+      ]) +
+      "</div>" +
+      '<div class="stat-grid stat-grid-2">' +
+      renderStatCells([
+        [formatWanChars(extra.words), L().sWords],
+        [formatChars(extra.avgTitle), L().sAvgTitle],
+        [formatPieces(extra.detailsN), L().sDetails],
+        [formatPieces(extra.attachN), L().sAttachments],
+      ]) +
       "</div>";
 
     if (devices.length) {
@@ -646,7 +798,41 @@
     applyStatsButton();
   }
 
-  /* ---------------- 渲染：分组（天内最新在上） ---------------- */
+  /* ---------------- 渲染：分组（天内顺序可切换） ---------------- */
+
+  function orderedDayList(list) {
+    return (list || []).slice().sort(function (a, b) {
+      // desc：晚→早（新的在上）；asc：早→晚（旧的在上）
+      return dayOrder === "asc"
+        ? sessionStartMs(a) - sessionStartMs(b)
+        : sessionStartMs(b) - sessionStartMs(a);
+    });
+  }
+
+  function sortBtnHtml() {
+    var asc = dayOrder === "asc";
+    return (
+      '<button type="button" class="sort-btn" data-sort-toggle="1" aria-label="' +
+      escapeHtml(asc ? L().sortAscAria : L().sortDescAria) +
+      '" title="' +
+      escapeHtml(asc ? L().sortAscAria : L().sortDescAria) +
+      '">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      (asc
+        ? '<path d="M8 6v12M8 18l-3-3M8 18l3-3M14 6h6M14 12h4M14 18h2" />'
+        : '<path d="M8 18V6M8 6l-3 3M8 6l3 3M14 6h6M14 12h4M14 18h2" />') +
+      "</svg>" +
+      "<span>" +
+      escapeHtml(asc ? L().sortAsc : L().sortDesc) +
+      "</span></button>"
+    );
+  }
+
+  function toggleDayOrder() {
+    dayOrder = dayOrder === "asc" ? "desc" : "asc";
+    writeLS(LS_DAY_ORDER, dayOrder);
+    renderDayView(null);
+  }
 
   function groupByDay(sessions) {
     var groups = new Map();
@@ -660,10 +846,7 @@
     // 日期轴：从左到右由旧到新
     var keys = Array.from(groups.keys()).sort();
     return keys.map(function (key) {
-      var list = groups.get(key).slice().sort(function (a, b) {
-        // 同一天内：最新的在最上面，最早的落在最下面
-        return sessionStartMs(b) - sessionStartMs(a);
-      });
+      var list = orderedDayList(groups.get(key));
       var total = list.reduce(function (acc, s) {
         return acc + (Number(s.minutes) || 0);
       }, 0);
@@ -727,33 +910,42 @@
     }
   }
 
-  /* ---------------- 渲染：日期快捷条 ---------------- */
+  /* ---------------- 渲染：日期工具条 ---------------- */
 
   function renderDayNav(days) {
-    if (!days.length) {
-      el.dayBar.hidden = true;
-      el.dayNav.innerHTML = "";
+    el.dayBar.hidden = false;
+    syncDayLabel();
+    updatePagerState();
+    if (!days || !days.length) return;
+  }
+
+  function syncDayLabel() {
+    if (!el.dayLabel) return;
+    var key = state.activeDay;
+    if (!key) {
+      el.dayLabel.textContent = "—";
       return;
     }
-    el.dayNav.innerHTML = days
-      .map(function (day) {
-        var kp = keyParts(day.key);
-        var rel = dayRelLabel(day.key);
-        var week = L().weekdaysShort[weekdayOf(day.key)];
-        return (
-          '<button type="button" class="daychip" data-day="' +
-          escapeHtml(day.key) +
-          '">' +
-          (rel
-            ? '<span class="dw">' + escapeHtml(rel) + '</span><span class="dn">' +
-              escapeHtml(L().chipLabel(kp.m, kp.d)) + "</span>"
-            : '<span class="dn">' + escapeHtml(L().chipLabel(kp.m, kp.d)) + '</span>' +
-              '<span class="dw">' + escapeHtml(week) + "</span>") +
-          "</button>"
-        );
-      })
-      .join("");
-    el.dayBar.hidden = false;
+    var kp = keyParts(key);
+    var rel = dayRelLabel(key);
+    if (rel) {
+      el.dayLabel.textContent = rel + " · " + L().chipLabel(kp.m, kp.d);
+    } else {
+      el.dayLabel.textContent = L().dayBarLabel(
+        kp.m,
+        kp.d,
+        L().weekdaysShort[weekdayOf(key)]
+      );
+    }
+  }
+
+  function goHomeDay() {
+    var todayKey = dayKey(new Date().toISOString());
+    if (dayIndex.map[todayKey]) {
+      goToDay(todayKey, { enter: null });
+      return;
+    }
+    if (dayIndex.maxKey) goToDay(dayIndex.maxKey, { enter: null });
   }
 
   /* ---------------- 渲染：单条记录 ---------------- */
@@ -881,7 +1073,8 @@
     var kp = keyParts(day.key);
     var rel = dayRelLabel(day.key);
     var week = L().weekdays[weekdayOf(day.key)];
-    var sumText = L().daySum(day.list.length, durHours(day.total));
+    var list = orderedDayList(day.list);
+    var sumText = L().daySum(list.length, durHours(day.total));
 
     return (
       '<section class="day" id="day-' +
@@ -897,12 +1090,15 @@
       escapeHtml(week) +
       "</span>" +
       (rel ? '<span class="day-rel">' + escapeHtml(rel) + "</span>" : "") +
+      '<div class="day-meta">' +
       '<span class="day-sum">' +
       escapeHtml(sumText) +
       "</span>" +
+      sortBtnHtml() +
+      "</div>" +
       "</header>" +
       '<ol class="entries">' +
-      day.list.map(renderEntry).join("") +
+      list.map(renderEntry).join("") +
       "</ol>" +
       "</section>"
     );
@@ -947,45 +1143,28 @@
     // Swipe still works; the bottom hint text is intentionally removed.
   }
 
-  function setActiveDay(key, reveal) {
+  function setActiveDay(key) {
     if (!key) return;
     state.activeDay = key;
     dayFingerprint = fingerprintSessions(sessionsForDay(state.sessions, key));
-    el.dayNav.querySelectorAll(".daychip").forEach(function (chip) {
-      var on = chip.getAttribute("data-day") === key;
-      chip.classList.toggle("is-active", on);
-      if (on) {
-        chip.setAttribute("aria-current", "true");
-        if (reveal !== false) revealChip(chip);
-      } else {
-        chip.removeAttribute("aria-current");
-      }
-    });
     syncCalendarButton();
   }
 
-  // 只把日期快捷条横向滚到可见处，绝不动整页滚动
-  function revealChip(chip) {
-    var nav = el.dayNav;
-    if (!nav || !chip) return;
-    var nr = nav.getBoundingClientRect();
-    var cr = chip.getBoundingClientRect();
-    if (cr.left < nr.left + 4) {
-      nav.scrollLeft -= nr.left + 4 - cr.left;
-    } else if (cr.right > nr.right - 4) {
-      nav.scrollLeft += cr.right - nr.right + 4;
-    }
-  }
-
   function syncCalendarButton() {
-    if (el.calBtnLabel) {
-      if (!state.activeDay) {
-        el.calBtnLabel.textContent = L().calBtnIdle;
-      } else {
-        var kp = keyParts(state.activeDay);
-        el.calBtnLabel.textContent = L().calBtnLabel(kp.m, kp.d);
-      }
+    if (el.dayLabelBtn) {
+      el.dayLabelBtn.setAttribute(
+        "aria-label",
+        state.activeDay
+          ? L().calBtnLabel(keyParts(state.activeDay).m, keyParts(state.activeDay).d)
+          : L().calBtnIdle
+      );
+      el.dayLabelBtn.title = L().calBtnIdle;
     }
+    if (el.homeDayBtn) {
+      el.homeDayBtn.setAttribute("aria-label", L().homeDay);
+      el.homeDayBtn.title = L().homeDay;
+    }
+    syncDayLabel();
     updatePagerState();
   }
 
@@ -1056,7 +1235,7 @@
 
     state.activeDay = key;
     renderDayView(enter);
-    setActiveDay(key, true);
+    setActiveDay(key);
     updateHash(key);
     if (!opts.keepScroll) pullToCardTop();
     return true;
@@ -1075,9 +1254,8 @@
 
     if (!days.length) {
       // 没记录时也保留日期条，方便打开统计
-      el.dayBar.hidden = false;
-      el.dayNav.innerHTML = "";
-      updatePagerState();
+      state.activeDay = "";
+      renderDayNav([]);
       el.dayStage.innerHTML =
         '<div class="empty-state"><h2>' +
         escapeHtml((state.profile && (state.profile.publicTitle || state.profile.displayName)) || L().brand) +
@@ -1100,7 +1278,7 @@
 
     state.activeDay = wanted;
     renderDayView(null);
-    setActiveDay(wanted, true);
+    setActiveDay(wanted);
     updateHash(wanted);
   }
 
@@ -1188,7 +1366,7 @@
     cal.open = true;
     el.calSheet.hidden = false;
     document.body.classList.add("sheet-open");
-    el.calBtn.setAttribute("aria-expanded", "true");
+    if (el.dayLabelBtn) el.dayLabelBtn.setAttribute("aria-expanded", "true");
     renderCalendar();
     var target = el.calGrid.querySelector(".cal-cell.active") || el.calGrid.querySelector(".cal-cell.has");
     if (target && target.focus) {
@@ -1206,10 +1384,10 @@
     cal.open = false;
     el.calSheet.hidden = true;
     document.body.classList.remove("sheet-open");
-    el.calBtn.setAttribute("aria-expanded", "false");
-    if (!silent && el.calBtn && el.calBtn.focus) {
+    if (el.dayLabelBtn) el.dayLabelBtn.setAttribute("aria-expanded", "false");
+    if (!silent && el.dayLabelBtn && el.dayLabelBtn.focus) {
       try {
-        el.calBtn.focus({ preventScroll: true });
+        el.dayLabelBtn.focus({ preventScroll: true });
       } catch (e) {}
     }
   }
@@ -1344,7 +1522,6 @@
       }
       el.hero.classList.add("bad");
       el.dayBar.hidden = true;
-      el.dayNav.innerHTML = "";
       state.statsOpen = false;
       el.statsPanel.innerHTML = "";
       applyStatsButton();
@@ -1364,7 +1541,6 @@
       }
       el.hero.classList.add("bad");
       el.dayBar.hidden = true;
-      el.dayNav.innerHTML = "";
       state.statsOpen = false;
       el.statsPanel.innerHTML = "";
       applyStatsButton();
@@ -1744,8 +1920,8 @@
     el.statsToggle.addEventListener("click", toggleStats);
   }
 
-  if (el.calBtn) {
-    el.calBtn.addEventListener("click", function () {
+  if (el.dayLabelBtn) {
+    el.dayLabelBtn.addEventListener("click", function () {
       if (cal.open) closeCalendar();
       else openCalendar();
     });
@@ -1758,6 +1934,11 @@
     });
   }
 
+  if (el.homeDayBtn) {
+    el.homeDayBtn.addEventListener("click", function () {
+      goHomeDay();
+    });
+  }
   if (el.prevDayBtn) {
     el.prevDayBtn.addEventListener("click", function () {
       stepDay(-1);
@@ -1848,21 +2029,34 @@
     }
   });
 
-  el.dayNav.addEventListener("click", function (e) {
-    var chip = e.target.closest ? e.target.closest(".daychip") : null;
-    if (!chip) return;
-    var key = chip.getAttribute("data-day");
-    if (!key) return;
-    goToDay(key, { enter: null });
-  });
-
-  // 卡片底部的「看更早的一天」
+  // 卡片底部的「看更早的一天」/ 正倒序切换
   el.dayStage.addEventListener("click", function (e) {
+    var sortBtn = e.target.closest ? e.target.closest("[data-sort-toggle]") : null;
+    if (sortBtn) {
+      toggleDayOrder();
+      return;
+    }
     var btn = e.target.closest ? e.target.closest(".day-more") : null;
     if (!btn) return;
     var key = btn.getAttribute("data-day");
     if (key) goToDay(key, { enter: "right" });
   });
+
+  if (el.brandLink) {
+    el.brandLink.addEventListener("click", function (e) {
+      e.preventDefault();
+      try {
+        history.replaceState(null, "", location.pathname + location.search);
+      } catch (err) {}
+      var root = document.documentElement;
+      var prev = root.style.scrollBehavior;
+      if (motionOK()) root.style.scrollBehavior = "smooth";
+      try {
+        window.scrollTo(0, 0);
+      } catch (err2) {}
+      root.style.scrollBehavior = prev;
+    });
+  }
 
   // 触摸滑动手势（touchmove 需要非 passive 才能挡住浏览器默认手势）
   el.timeline.addEventListener("touchstart", onTouchStart, { passive: true });

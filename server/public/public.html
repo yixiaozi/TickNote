@@ -13,7 +13,13 @@
     <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <link rel="stylesheet" href="/public.css?v=20261215h" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/public.css?v=20261215n" />
     <script>
       /* 先定主题，避免首屏闪白 */
       (function () {
@@ -55,42 +61,42 @@
       </section>
 
       <div class="daybar" id="dayBar" hidden>
-        <button
-          type="button"
-          class="stats-toggle"
-          id="statsToggle"
-          aria-expanded="false"
-          aria-controls="statsPanel"
-        >
-          <svg class="ico-chart" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 20V10M10 20V4.5M16 20v-7M22 20H2" />
-          </svg>
-          <span id="statsToggleLabel">统计</span>
-          <svg class="ico-chev" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 9.5 12 15.5 18 9.5" />
+        <button type="button" class="nav-step home-btn" id="homeDayBtn" aria-label="回到今天">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4.5 11.2 12 4.8l7.5 6.4" />
+            <path d="M7.2 10.2V19h9.6v-8.8" />
           </svg>
         </button>
-        <nav class="daynav" id="dayNav" aria-label="按天浏览"></nav>
-        <div class="daybar-nav">
-          <button type="button" class="nav-step" id="prevDayBtn" aria-label="上一天">
+        <div class="day-switch" aria-label="按天浏览">
+          <button type="button" class="day-step" id="prevDayBtn" aria-label="上一天">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6" /></svg>
-          </button>
-          <button type="button" class="nav-step" id="nextDayBtn" aria-label="下一天">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
           </button>
           <button
             type="button"
-            class="cal-btn"
-            id="calBtn"
+            class="day-label"
+            id="dayLabelBtn"
             aria-haspopup="dialog"
             aria-expanded="false"
             aria-controls="calSheet"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3.2" y="5" width="17.6" height="15.6" rx="3" />
-              <path d="M3.2 9.6h17.6M8 3.2v3.6M16 3.2v3.6" />
+            <span id="dayLabel">—</span>
+          </button>
+          <button type="button" class="day-step" id="nextDayBtn" aria-label="下一天">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+          </button>
+        </div>
+        <div class="daybar-nav">
+          <button
+            type="button"
+            class="stats-toggle"
+            id="statsToggle"
+            aria-expanded="false"
+            aria-controls="statsPanel"
+          >
+            <svg class="ico-chart" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20V10M10 20V4.5M16 20v-7M22 20H2" />
             </svg>
-            <span id="calBtnLabel">选择日期</span>
+            <span id="statsToggleLabel">统计</span>
           </button>
           <button
             type="button"
@@ -172,6 +178,6 @@
       </div>
     </div>
 
-    <script src="/public.js?v=20261215h"></script>
+    <script src="/public.js?v=20261215n"></script>
   </body>
 </html>
