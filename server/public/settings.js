@@ -4,6 +4,8 @@ const displayNameEl = document.getElementById("displayName");
 const bioEl = document.getElementById("bio");
 const isPublicEl = document.getElementById("isPublic");
 const publicTitleEl = document.getElementById("publicTitle");
+const showPublicDevicesEl = document.getElementById("showPublicDevices");
+const sensitiveWordsEl = document.getElementById("sensitiveWords");
 const publicUrlEl = document.getElementById("publicUrl");
 const saveError = document.getElementById("saveError");
 const saveOk = document.getElementById("saveOk");
@@ -44,6 +46,13 @@ function fillForm(user) {
   bioEl.value = user.bio || "";
   isPublicEl.checked = Boolean(user.isPublic);
   publicTitleEl.value = user.publicTitle || "";
+  if (showPublicDevicesEl) {
+    showPublicDevicesEl.checked = user.showPublicDevices !== false;
+  }
+  if (sensitiveWordsEl) {
+    const words = Array.isArray(user.sensitiveWords) ? user.sensitiveWords : [];
+    sensitiveWordsEl.value = words.join("\n");
+  }
   const url = `${location.origin}${user.publicUrl}`;
   publicUrlEl.href = user.publicUrl;
   publicUrlEl.textContent = url;
@@ -81,6 +90,13 @@ form.addEventListener("submit", async (event) => {
         bio: bioEl.value.trim(),
         isPublic: isPublicEl.checked,
         publicTitle: publicTitleEl.value.trim(),
+        showPublicDevices: showPublicDevicesEl
+          ? showPublicDevicesEl.checked
+          : true,
+        sensitiveWords: (sensitiveWordsEl?.value || "")
+          .split(/[\n,，]/g)
+          .map((w) => w.trim())
+          .filter(Boolean),
       }),
     });
     fillForm(user);

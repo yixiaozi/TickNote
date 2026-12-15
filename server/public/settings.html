@@ -77,13 +77,16 @@
             />
           </label>
           <label>
-            <span data-i18n="settings.bio">Bio</span>
+            <span data-i18n="settings.bio">Public subtitle</span>
             <textarea
               id="bio"
               maxlength="280"
               data-i18n-placeholder="settings.bio_ph"
-              placeholder="One line about what you track"
+              placeholder="Shown under your public page title. Leave empty to hide."
             ></textarea>
+            <span class="hint" data-i18n="settings.bio_hint"
+              >This line appears under the title on your public page. Leave blank to hide it.</span
+            >
           </label>
         </section>
 
@@ -114,6 +117,35 @@
               data-i18n-placeholder="settings.public_title_ph"
               placeholder="e.g. Alex’s work timeline"
             />
+          </label>
+          <div class="toggle-row">
+            <div>
+              <strong data-i18n="settings.show_devices">Show device names</strong>
+              <span class="hint" data-i18n="settings.show_devices_hint"
+                >When off, device labels and the device chart are hidden on the public page.</span
+              >
+            </div>
+            <label
+              class="switch"
+              data-i18n-title="settings.show_devices_title"
+              title="Show devices on public page"
+            >
+              <input id="showPublicDevices" type="checkbox" checked />
+              <span></span>
+            </label>
+          </div>
+          <label>
+            <span data-i18n="settings.sensitive_label">Sensitive words</span>
+            <textarea
+              id="sensitiveWords"
+              rows="4"
+              maxlength="4000"
+              data-i18n-placeholder="settings.sensitive_ph"
+              placeholder="One word/phrase per line (or comma-separated). Masked as *** on the public page."
+            ></textarea>
+            <span class="hint" data-i18n="settings.sensitive_hint"
+              >Applied only to the public page and public MCP reads. Your own login/MCP still sees the original text. Mark individual sessions as Private in the desktop app to hide them entirely.</span
+            >
           </label>
           <p class="hint">
             <span data-i18n="settings.public_url">Public URL:</span>

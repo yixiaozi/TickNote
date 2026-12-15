@@ -191,15 +191,27 @@
       "settings.username": "Username",
       "settings.display_name": "Display name",
       "settings.display_name_ph": "e.g. Alex",
-      "settings.bio": "Bio",
-      "settings.bio_ph": "One line about what you track",
+      "settings.bio": "Public subtitle",
+      "settings.bio_ph":
+        "Shown under your public page title. Leave empty to hide.",
+      "settings.bio_hint":
+        "This line appears under the title on your public page. Leave blank to hide it.",
       "settings.public_section": "Public page",
+      "settings.show_devices": "Show device names",
+      "settings.show_devices_hint":
+        "When off, device labels and the device chart are hidden on the public page.",
+      "settings.show_devices_title": "Show devices on public page",
       "settings.public_toggle": "Make my page public",
       "settings.public_toggle_hint":
         "When on, anyone can view your stats and recent sessions via the link below.",
       "settings.public_toggle_title": "Public visibility",
       "settings.public_title_label": "Public page title",
       "settings.public_title_ph": "e.g. Alex’s work timeline",
+      "settings.sensitive_label": "Sensitive words",
+      "settings.sensitive_ph":
+        "One word/phrase per line (or comma-separated). Masked with * on the public page.",
+      "settings.sensitive_hint":
+        "Only affects the public page and public MCP reads. Your own login/MCP still sees originals. Mark a session Private in the desktop app to hide it entirely.",
       "settings.public_url": "Public URL:",
       "settings.mcp_section": "MCP access",
       "settings.mcp_hint":
@@ -409,15 +421,25 @@
       "settings.username": "用户名",
       "settings.display_name": "显示名称",
       "settings.display_name_ph": "例如：小王",
-      "settings.bio": "简介",
-      "settings.bio_ph": "一句话介绍你在记什么时间",
+      "settings.bio": "公开页副标题",
+      "settings.bio_ph": "显示在公开页标题下方；留空则不显示",
+      "settings.bio_hint": "会出现在公开页标题下面。留空则隐藏。",
       "settings.public_section": "公开主页",
+      "settings.show_devices": "显示设备名称",
+      "settings.show_devices_hint":
+        "关闭后，公开页不显示设备标签与设备统计条。",
+      "settings.show_devices_title": "公开页是否显示设备",
       "settings.public_toggle": "公开我的主页",
       "settings.public_toggle_hint":
         "开启后，任何人可通过下方链接查看统计与近期记录。",
       "settings.public_toggle_title": "是否公开",
       "settings.public_title_label": "公开页标题",
       "settings.public_title_ph": "例如：小王的工作时间线",
+      "settings.sensitive_label": "敏感词",
+      "settings.sensitive_ph":
+        "每行一个词/短语（也可用逗号分隔）。公开网页里会替换成 *。",
+      "settings.sensitive_hint":
+        "只影响公开网页和公开 MCP 读取；你自己登录/MCP 仍看原文。单条记录可在桌面端设为「私密」以完全不展示。",
       "settings.public_url": "公开地址：",
       "settings.mcp_section": "MCP 接入",
       "settings.mcp_hint": "供 Cursor 等 AI 客户端读取你的时间线。端点：",

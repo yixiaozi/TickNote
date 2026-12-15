@@ -1,70 +1,144 @@
-﻿<!DOCTYPE html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title data-i18n="public.title">Public timeline · TickNote Timeline</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f5f2" id="themeColor" />
+    <title>时间轴</title>
+    <meta name="description" id="metaDesc" content="TickNote public timeline" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" id="ogTitle" content="时间轴" />
+    <meta property="og:description" id="ogDesc" content="TickNote public timeline" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="theme-color" content="#090c10" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/public.css?v=20261215d" />
+    <script>
+      /* 先定主题，避免首屏闪白 */
+      (function () {
+        try {
+          var t = localStorage.getItem("tn_public_theme");
+          if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="app-shell">
-    <header class="site-header">
-      <div class="site-header-inner">
-        <a class="brand" href="/">
-          <img class="brand-mark" src="/icon.png" alt="" width="28" height="28" />
-          <span data-i18n="brand.name">TickNote Timeline</span>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#top" id="brandLink">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span class="brand-text" id="brandText">时间轴</span>
         </a>
-        <nav class="nav-links">
-          <a href="/" data-i18n="nav.learn">About TickNote</a>
-          <label class="lang-switch" data-i18n-aria="lang.label">
-            <span class="visually-hidden" data-i18n="lang.label">Language</span>
-            <select data-locale-select aria-label="Language">
-              <option value="en">English</option>
-              <option value="zh">中文</option>
-            </select>
-          </label>
-          <a class="btn soft" href="/login" data-i18n="nav.login">Log in</a>
-        </nav>
+        <div class="topbar-actions">
+          <button type="button" class="icon-btn" id="langBtn" aria-label="Switch to English">EN</button>
+          <button type="button" class="icon-btn" id="themeBtn" aria-label="切换深浅色">
+            <svg class="ico-sun" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.2" />
+              <path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6" />
+            </svg>
+            <svg class="ico-moon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.6 8.6 0 1 0 10.4 10.4Z" />
+            </svg>
+          </button>
+        </div>
       </div>
     </header>
 
-    <main class="page">
-      <section id="profileCard" class="public-hero panel">
-        <p class="muted" data-i18n="public.loading">Loading public page…</p>
+    <main class="wrap" id="top">
+      <section class="hero" id="hero" aria-busy="true">
+        <h1 class="hero-title" id="pageTitle">
+          <span class="skel skel-title" aria-hidden="true"></span>
+        </h1>
+        <p class="hero-bio" id="bio" hidden></p>
+
+        <div class="hero-bar">
+          <button
+            type="button"
+            class="stats-toggle"
+            id="statsToggle"
+            aria-expanded="false"
+            aria-controls="statsPanel"
+          >
+            <svg class="ico-chart" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20V10M10 20V4.5M16 20v-7M22 20H2" />
+            </svg>
+            <span id="statsToggleLabel">查看统计</span>
+            <svg class="ico-chev" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 9.5 12 15.5 18 9.5" />
+            </svg>
+          </button>
+          <p class="hero-note" id="heroNote"></p>
+        </div>
+
+        <div class="stats-panel" id="statsPanel" hidden></div>
       </section>
 
-      <section class="cards meter-row" id="summaryCards"></section>
-
-      <div class="dash-grid">
-        <section class="panel dash-span-2">
-          <h2 data-i18n="public.days_title">Recent days</h2>
-          <div id="dayChart" class="bar-list"></div>
-        </section>
-        <section class="panel">
-          <h2 data-i18n="public.hours_title">Hourly distribution</h2>
-          <div id="hourChart" class="bar-list hour-grid"></div>
-        </section>
-        <section class="panel">
-          <h2 data-i18n="public.devices_title">Devices</h2>
-          <div id="deviceChart" class="bar-list"></div>
-        </section>
+      <div class="daybar" id="dayBar" hidden>
+        <nav class="daynav" id="dayNav" aria-label="按天浏览"></nav>
+        <div class="daybar-nav">
+          <button type="button" class="nav-step" id="prevDayBtn" aria-label="上一天">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6" /></svg>
+          </button>
+          <button type="button" class="nav-step" id="nextDayBtn" aria-label="下一天">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+          </button>
+          <button
+            type="button"
+            class="cal-btn"
+            id="calBtn"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            aria-controls="calSheet"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3.2" y="5" width="17.6" height="15.6" rx="3" />
+              <path d="M3.2 9.6h17.6M8 3.2v3.6M16 3.2v3.6" />
+            </svg>
+            <span id="calBtnLabel">选择日期</span>
+          </button>
+        </div>
       </div>
 
-      <section class="panel">
-        <div class="panel-head">
-          <h2 data-i18n="public.recent_title">Recent sessions</h2>
-          <span id="sessionCount" class="muted"></span>
+      <div id="timeline" class="timeline" aria-live="polite">
+        <div class="day-stage" id="dayStage">
+          <div class="skel-list" aria-hidden="true">
+            <div class="skel-card"></div>
+            <div class="skel-card"></div>
+            <div class="skel-card"></div>
+          </div>
         </div>
-        <div id="sessionList" class="session-list"></div>
-      </section>
+      </div>
+
+      <footer class="foot">
+        <p id="footNote"></p>
+      </footer>
     </main>
 
-    <script src="/i18n.js"></script>
-    <script src="/common.js"></script>
-    <script src="/public.js"></script>
+    <div class="sheet" id="calSheet" hidden>
+      <div class="sheet-scrim" id="calScrim"></div>
+      <div class="sheet-panel" id="calPanel" role="dialog" aria-modal="true" aria-labelledby="calTitle">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <div class="cal-head">
+          <button type="button" class="cal-nav" id="calPrev" aria-label="上个月">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6" /></svg>
+          </button>
+          <h2 class="cal-title" id="calTitle"></h2>
+          <button type="button" class="cal-nav" id="calNext" aria-label="下个月">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+          </button>
+        </div>
+        <div class="cal-week" id="calWeek"></div>
+        <div class="cal-grid" id="calGrid"></div>
+        <div class="cal-foot">
+          <span class="cal-legend"><i aria-hidden="true"></i><span id="calLegend">有记录</span></span>
+          <button type="button" class="cal-today" id="calToday">回到今天</button>
+        </div>
+        <p class="cal-hint" id="calHint"></p>
+      </div>
+    </div>
+
+    <script src="/public.js?v=20261215d"></script>
   </body>
 </html>
