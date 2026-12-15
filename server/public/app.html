@@ -8,14 +8,23 @@
     <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="theme-color" content="#090c10" />
-    <link rel="stylesheet" href="/styles.css" />
+    <meta name="theme-color" content="#f7f5f2" />
+    <script>
+      /* 先定主题，避免首屏闪白 */
+      (function () {
+        try {
+          var t = localStorage.getItem("tn_app_theme");
+          if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="/styles.css?v=20261215e" />
   </head>
   <body class="app-shell">
     <header class="site-header">
       <div class="site-header-inner">
         <a class="brand" href="/">
-          <img class="brand-mark" src="/icon.png" alt="" width="28" height="28" />
+          <span class="brand-mark" aria-hidden="true"></span>
           <span data-i18n="brand.name">TickNote Timeline</span>
         </a>
         <nav class="nav-links">
@@ -29,6 +38,15 @@
               <option value="zh">中文</option>
             </select>
           </label>
+          <button type="button" class="icon-btn" id="themeBtn" aria-label="切换深浅色 / Toggle theme">
+            <svg class="ico-sun" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.2" />
+              <path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6" />
+            </svg>
+            <svg class="ico-moon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.6 8.6 0 1 0 10.4 10.4Z" />
+            </svg>
+          </button>
           <button id="logoutBtn" type="button" class="ghost" data-i18n="nav.logout">
             Log out
           </button>
@@ -125,5 +143,6 @@
     <script src="/i18n.js"></script>
     <script src="/common.js"></script>
     <script src="/app.js"></script>
+    <script src="/theme.js?v=20261215e"></script>
   </body>
 </html>
