@@ -47,7 +47,7 @@ jobs:
         if: matrix.platform == 'win'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --publish never
+        run: npx electron-builder --win portable --publish never
 
       - name: Build macOS
         if: matrix.platform == 'mac'
@@ -61,12 +61,12 @@ jobs:
         with:
           name: TickNote-${{ matrix.platform }}
           path: |
-            dist/*.exe
-            dist/*.dmg
-            dist/*.zip
-            dist/*.yml
-            dist/*.yaml
-            dist/*.blockmap
+            dist-out/TickNote.exe
+            dist-out/*.dmg
+            dist-out/*.zip
+            dist-out/*.yml
+            dist-out/*.yaml
+            dist-out/*.blockmap
           if-no-files-found: warn
 
   publish:
