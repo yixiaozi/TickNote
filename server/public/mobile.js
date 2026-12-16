@@ -20,6 +20,7 @@
   const fStartTime = document.getElementById("fStartTime");
   const fEndDate = document.getElementById("fEndDate");
   const fEndTime = document.getElementById("fEndTime");
+  const overnightHint = document.getElementById("overnightHint");
   const fMinutes = document.getElementById("fMinutes");
   const fPrivate = document.getElementById("fPrivate");
   const langBtn = document.getElementById("langBtn");
@@ -194,6 +195,7 @@
             );
     }
     if (fPrivate) fPrivate.checked = Boolean(session?.isPrivate);
+    paintOvernightHint();
 
     sheetOverlay?.classList.remove("hidden");
     sheetOverlay?.setAttribute("aria-hidden", "false");
@@ -214,7 +216,41 @@
     if (formStatus) formStatus.textContent = "";
   }
 
+  /** Keep hidden dates in sync: same day by default; if end clock is earlier, roll to next day. */
+  function syncHiddenDatesFromTimes() {
+    if (!fStartDate || !fEndDate || !fStartTime || !fEndTime) return;
+    if (!fStartDate.value) {
+      fStartDate.value = activeDay || dayKeyFromDate(new Date());
+    }
+    const startTime = fStartTime.value;
+    const endTime = fEndTime.value;
+    if (!startTime || !endTime) {
+      if (!fEndDate.value) fEndDate.value = fStartDate.value;
+      paintOvernightHint();
+      return;
+    }
+    fEndDate.value =
+      endTime < startTime ? shiftDay(fStartDate.value, 1) : fStartDate.value;
+    paintOvernightHint();
+  }
+
+  function paintOvernightHint() {
+    if (!overnightHint) return;
+    const cross =
+      fStartDate?.value &&
+      fEndDate?.value &&
+      fStartDate.value !== fEndDate.value;
+    if (!cross) {
+      overnightHint.hidden = true;
+      overnightHint.textContent = "";
+      return;
+    }
+    overnightHint.hidden = false;
+    overnightHint.textContent = t("mobile.overnight_hint");
+  }
+
   function syncMinutesFromRange() {
+    syncHiddenDatesFromTimes();
     const started = fromLocalDateParts(fStartDate?.value, fStartTime?.value);
     const ended = fromLocalDateParts(fEndDate?.value, fEndTime?.value);
     if (!started || !ended || !fMinutes) return;
@@ -420,8 +456,9 @@
   deleteBtn?.addEventListener("click", () => {
     deleteBlock().catch(() => {});
   });
-  [fStartDate, fStartTime, fEndDate, fEndTime].forEach((el) => {
+  [fStartTime, fEndTime].forEach((el) => {
     el?.addEventListener("change", syncMinutesFromRange);
+    el?.addEventListener("input", syncMinutesFromRange);
   });
 
   // Keep focused fields visible above the iOS keyboard inside the sheet.

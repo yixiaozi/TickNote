@@ -1242,14 +1242,15 @@
       return /^image\//.test(String(a.mime || "")) || /\.(png|jpe?g|gif|webp|bmp)$/i.test(String(a.name || ""));
     }).length;
 
-    // 时间列只强调开始时刻；结束由时长徽标表达，避免相邻条目重复写边界时间造成「断层空白感」
-    var timeHtml = '<span class="t1">' + escapeHtml(t1) + "</span>";
-    if (crossDay) {
-      timeHtml += '<span class="t2">' + escapeHtml(L().since) + "</span>";
+    // 与手机管理页一致：正文在上，起始时间与时长在下
+    var whenText = t1;
+    if (t1 && t2) {
+      whenText = crossDay
+        ? t1 + " → " + t2 + " · " + L().overnight
+        : t1 + " → " + t2;
     }
 
     var chips = "";
-    if (crossDay) chips += '<span class="chip plain">' + escapeHtml(L().overnight) + "</span>";
     if (dev) {
       chips +=
         '<span class="chip"><i class="dot" style="--c:' +
@@ -1275,13 +1276,6 @@
       '<li class="' +
       cls +
       '">' +
-      '<div class="entry-time">' +
-      timeHtml +
-      // 使用时长：放在左侧开始时刻正下方，和右侧备注脱钩
-      '<span class="entry-dur">' +
-      escapeHtml(dur(s.minutes)) +
-      "</span>" +
-      "</div>" +
       '<div class="entry-body">' +
       '<p class="entry-note' +
       (note === L().untitled ? " stale" : "") +
@@ -1298,6 +1292,14 @@
             ? '<button type="button" class="more-btn" data-more="1">' + escapeHtml(L().expand) + "</button>"
             : "")
         : "") +
+      '<div class="entry-meta">' +
+      '<span class="entry-when">' +
+      escapeHtml(whenText) +
+      "</span>" +
+      '<span class="entry-dur">' +
+      escapeHtml(dur(s.minutes)) +
+      "</span>" +
+      "</div>" +
       (chips ? '<div class="entry-chips">' + chips + "</div>" : "") +
       renderAttachments(s) +
       "</div></li>"
