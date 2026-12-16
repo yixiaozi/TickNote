@@ -17,6 +17,12 @@ async function loadMeta() {
       if (count) count(pub, meta.publicUsers ?? 0);
       else pub.textContent = String(meta.publicUsers ?? 0);
     }
+    if (
+      window.TickNoteStudio &&
+      typeof window.TickNoteStudio.paintHourScore === "function"
+    ) {
+      window.TickNoteStudio.paintHourScore(meta.hours || []);
+    }
   } catch {
     /* ignore */
   }

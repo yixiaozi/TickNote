@@ -169,7 +169,8 @@
       "landing.load_error_body": "Please try again later.",
       "landing.score_title": "Twenty-four doors in a day",
       "landing.score_sub":
-        "The desktop app asks, once a minute, what this hour is becoming. The marked column is the hour you are in.",
+        "Bars show real synced minutes by hour of day (non-private notes, China time). The accent mark is the hour you are in now.",
+      "landing.score_hour_tip": "{hh}:00 · {mins} min",
       "landing.platforms_title": "One account, several doors",
       "landing.platforms_sub": "Record on the desktop. Read, edit, and export on the web.",
       "landing.p_win_title": "Windows, portable",
@@ -217,6 +218,8 @@
         "Create an account to sync from desktop and set up a public page.",
       "login.username": "Username",
       "login.password": "Password",
+      "login.show_password": "Show password",
+      "login.hide_password": "Hide password",
       "login.submit": "Log in",
       "login.create": "Create account",
       "login.register_btn": "Create an account",
@@ -617,7 +620,8 @@
       "landing.load_error_body": "请稍后再试。",
       "landing.score_title": "一天有二十四扇门",
       "landing.score_sub":
-        "桌面端每一分钟问一次：这一小时正在变成什么。被点亮的是你此刻所在的那一小时。",
+        "柱高来自全站已同步的非私密记录，按小时汇总（北京时间）。强调色标出你此刻所在的那一小时。",
+      "landing.score_hour_tip": "{hh}:00 · {mins} 分钟",
       "landing.platforms_title": "一个账号，几扇门",
       "landing.platforms_sub": "在桌面记录。在网站上回看、修改、导出。",
       "landing.p_win_title": "Windows 便携版",
@@ -664,6 +668,8 @@
         "创建账号后即可在桌面端登录同步，并设置公开主页。",
       "login.username": "用户名",
       "login.password": "密码",
+      "login.show_password": "显示密码",
+      "login.hide_password": "隐藏密码",
       "login.submit": "登录",
       "login.create": "创建账号",
       "login.register_btn": "注册账号",
@@ -987,6 +993,10 @@
 
     scope.querySelectorAll("[data-locale-select]").forEach((el) => {
       if (el.tagName === "SELECT") el.value = getLocale();
+    });
+
+    scope.querySelectorAll("[data-locale-label]").forEach((el) => {
+      el.textContent = getLocale() === "zh" ? "中文" : "EN";
     });
   }
 

@@ -18,7 +18,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=20261215s" />
+    <link rel="stylesheet" href="/styles.css?v=20261216real" />
   </head>
   <body class="app-shell studio">
     <header class="site-header">
@@ -83,14 +83,35 @@
         </label>
         <label>
           <span data-i18n="login.password">Password</span>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            required
-            minlength="6"
-          />
+          <span class="password-field">
+            <input
+              id="password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+              minlength="6"
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              id="passwordToggle"
+              data-i18n-aria="login.show_password"
+              aria-label="Show password"
+              aria-pressed="false"
+            >
+              <svg class="ico-eye" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" />
+                <circle cx="12" cy="12" r="2.6" />
+              </svg>
+              <svg class="ico-eye-off" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 5l16 14" />
+                <path d="M9.9 9.9A2.6 2.6 0 0 0 12 14.6c.5 0 1-.1 1.4-.4" />
+                <path d="M6.1 7.4C4.1 8.7 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.7 0 3.2-.4 4.5-1" />
+                <path d="M12.7 7.6c2.8.3 5.4 2.2 8.3 4.4 0 0-.7 1.3-1.8 2.5" />
+              </svg>
+            </button>
+          </span>
         </label>
         <p id="authError" class="error hidden"></p>
         <div class="auth-actions">
@@ -113,10 +134,10 @@
       </form>
     </div>
 
-    <script src="/i18n.js?v=20261215s"></script>
+    <script src="/i18n.js?v=20261216real"></script>
     <script src="/common.js?v=20261215s"></script>
-    <script src="/studio.js?v=20261215s"></script>
-    <script src="/login.js?v=20261215s"></script>
+    <script src="/studio.js?v=20261216real"></script>
+    <script src="/login.js?v=20261216real"></script>
     <script src="/theme.js?v=20261215s"></script>
   </body>
 </html>

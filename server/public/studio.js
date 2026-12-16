@@ -50,6 +50,39 @@
     });
   }
 
+  /** 用全站按小时汇总的真实分钟数画柱高；当前小时仍标 is-now。 */
+  function paintHourScore(hours) {
+    ensureHours();
+    const mins = Array.from({ length: 24 }, (_, h) => {
+      if (Array.isArray(hours)) {
+        const row = hours.find((x) => Number(x.hour) === h);
+        if (row) return Math.max(0, Number(row.minutes) || 0);
+        if (typeof hours[h] === "number") return Math.max(0, hours[h]);
+      }
+      return 0;
+    });
+    const max = Math.max(0, ...mins);
+    document.querySelectorAll("[data-hour-score]").forEach((box) => {
+      box.querySelectorAll("i").forEach((cell) => {
+        const h = Number(cell.dataset.hour);
+        const m = mins[h] || 0;
+        const pct =
+          max <= 0 ? 10 : Math.max(m > 0 ? 14 : 8, Math.round((m / max) * 100));
+        cell.style.height = `${pct}%`;
+        cell.classList.toggle("has-data", m > 0);
+        const label =
+          typeof t === "function"
+            ? t("landing.score_hour_tip", {
+                hh: pad(h),
+                mins: String(Math.round(m)),
+              })
+            : `${pad(h)}:00 · ${Math.round(m)} min`;
+        cell.title = label;
+      });
+    });
+    paintClock();
+  }
+
   function countUp(el, target) {
     const n = Math.max(0, Number(target) || 0);
     const reduce =
@@ -97,5 +130,5 @@
   window.setInterval(paintClock, 200);
   window.addEventListener("ticknote:localechange", paintClock);
 
-  window.TickNoteStudio = { countUp, paintClock };
+  window.TickNoteStudio = { countUp, paintClock, paintHourScore, ensureHours };
 })();

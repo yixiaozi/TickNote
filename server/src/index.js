@@ -739,6 +739,23 @@ app.get("/api/health", (_req, res) => {
   res.json({ ok: true, service: "ticknote-timeline" });
 });
 
+function hourInShanghai(iso) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Shanghai",
+      hour: "numeric",
+      hourCycle: "h23",
+    }).formatToParts(d);
+    const hour = parts.find((p) => p.type === "hour");
+    const n = Number(hour && hour.value);
+    return Number.isFinite(n) ? n : d.getHours();
+  } catch {
+    return d.getHours();
+  }
+}
+
 app.get("/api/meta", (_req, res) => {
   const users = db.prepare("SELECT COUNT(*) AS c FROM users").get().c;
   const sessions = db
@@ -747,7 +764,32 @@ app.get("/api/meta", (_req, res) => {
   const publicUsers = db
     .prepare("SELECT COUNT(*) AS c FROM users WHERE is_public = 1")
     .get().c;
-  res.json({ users, sessions, publicUsers });
+  // 落地页「二十四扇门」：全站非私密记录按小时汇总（上海时区），高度反映真实活跃度
+  const hourRows = db
+    .prepare(
+      `SELECT started_at, ended_at, updated_at, minutes
+       FROM sessions
+       WHERE deleted = 0 AND is_private = 0`
+    )
+    .all();
+  const hours = Array.from({ length: 24 }, () => 0);
+  for (const row of hourRows) {
+    const minutes = Number(row.minutes) || 0;
+    if (minutes <= 0 || minutes > STATS_SESSION_MAX_MINUTES) continue;
+    const when = row.ended_at || row.started_at || row.updated_at;
+    const hour = hourInShanghai(when);
+    if (hour == null) continue;
+    hours[hour] += minutes;
+  }
+  res.json({
+    users,
+    sessions,
+    publicUsers,
+    hours: hours.map((minutes, hour) => ({
+      hour,
+      minutes: Math.round(minutes * 10) / 10,
+    })),
+  });
 });
 
 app.post("/api/auth/register", (req, res) => {

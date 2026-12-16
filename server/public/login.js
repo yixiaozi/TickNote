@@ -66,11 +66,34 @@ window.addEventListener("hashchange", syncModeUi);
 window.addEventListener("ticknote:localechange", () => {
   if (window.TickNoteI18n) window.TickNoteI18n.applyI18n();
   syncModeUi();
+  syncPasswordToggle();
 });
+
+const passwordToggle = document.getElementById("passwordToggle");
+
+function syncPasswordToggle() {
+  if (!passwordToggle || !passwordInput) return;
+  const shown = passwordInput.type === "text";
+  passwordToggle.classList.toggle("is-shown", shown);
+  passwordToggle.setAttribute("aria-pressed", shown ? "true" : "false");
+  const key = shown ? "login.hide_password" : "login.show_password";
+  passwordToggle.setAttribute(
+    "aria-label",
+    typeof t === "function" ? t(key) : shown ? "Hide password" : "Show password"
+  );
+}
+
+if (passwordToggle && passwordInput) {
+  passwordToggle.addEventListener("click", () => {
+    passwordInput.type = passwordInput.type === "password" ? "text" : "password";
+    syncPasswordToggle();
+  });
+}
 
 (async () => {
   if (window.TickNoteI18n) window.TickNoteI18n.applyI18n();
   syncModeUi();
+  syncPasswordToggle();
   if (!getToken()) return;
   try {
     await api("/api/me");

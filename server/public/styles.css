@@ -218,14 +218,14 @@ button {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   min-width: 0;
   color: var(--ink-2);
   text-decoration: none;
-  font-weight: 600;
-  font-size: 17px;
-  letter-spacing: 0.01em;
-  line-height: 1.2;
+  font-weight: 650;
+  font-size: 20px;
+  letter-spacing: 0.005em;
+  line-height: 1.15;
 }
 
 .brand:hover {
@@ -234,12 +234,17 @@ button {
 }
 
 .brand-mark {
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 4px var(--accent-soft);
   flex: none;
+}
+
+body.studio:not(.app-shell) .brand {
+  font-size: 22px;
+  font-weight: 700;
 }
 
 .nav-links {
@@ -308,6 +313,37 @@ button {
 
 .lang-switch select:focus,
 #localeSelect:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* 语言切换：直接显示当前语言文案，点击切换 */
+.lang-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.lang-pill:hover {
+  border-color: var(--muted-2);
+  background: var(--chip-bg);
+}
+
+.lang-pill:focus-visible {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
@@ -724,6 +760,60 @@ select:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.password-field {
+  position: relative;
+  display: block;
+}
+
+.password-field input {
+  padding-right: 44px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  color: var(--ink);
+  background: var(--chip-bg);
+}
+
+.password-toggle svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.password-toggle .ico-eye-off {
+  display: none;
+}
+
+.password-toggle.is-shown .ico-eye {
+  display: none;
+}
+
+.password-toggle.is-shown .ico-eye-off {
+  display: block;
 }
 
 .toggle-row {
@@ -2132,14 +2222,25 @@ body.studio .hero-meta strong {
 
 .hour-score i {
   display: block;
-  height: 22%;
+  height: 10%;
+  min-height: 6px;
   border-radius: 999px;
   background: var(--line);
+  transition: height 0.35s ease, background 0.2s ease;
+}
+
+.hour-score i.has-data {
+  background: color-mix(in srgb, var(--accent) 42%, var(--line));
 }
 
 .hour-score i.is-now {
-  height: 100%;
   background: var(--accent);
+}
+
+@supports not (background: color-mix(in srgb, red 50%, blue)) {
+  .hour-score i.has-data {
+    background: var(--accent-soft);
+  }
 }
 
 .hour-labels {
