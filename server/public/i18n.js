@@ -120,7 +120,7 @@
       "landing.copy_mcp": "Copy MCP URL",
       "landing.power_ios_title": "Shortcuts → timeline",
       "landing.power_ios_body":
-        "One tap installs a Shortcut that asks for a title and minutes, then <code>POST</code>s to <code>/api/sessions/quick</code>. Paste your MCP token on import.",
+        "Open the Apple-signed <code>.shortcut</code> on iPhone, add it, paste your MCP token, then it <code>POST</code>s to <code>/api/sessions/quick</code>.",
       "landing.ios_shortcut_download": "Download .shortcut",
       "landing.ios_shortcut_help": "Setup notes",
       "landing.download_src_title": "GitHub",
@@ -669,7 +669,7 @@
       "landing.copy_mcp": "复制 MCP 地址",
       "landing.power_ios_title": "快捷指令 → 时间线",
       "landing.power_ios_body":
-        "一键安装快捷指令：询问标题与分钟数，再 <code>POST</code> 到 <code>/api/sessions/quick</code>。导入时粘贴 MCP 令牌。",
+        "在 iPhone 打开已签名的 <code>.shortcut</code>，添加后粘贴 MCP 令牌，即可 <code>POST</code> 到 <code>/api/sessions/quick</code>。",
       "landing.ios_shortcut_download": "下载 .shortcut",
       "landing.ios_shortcut_help": "安装说明",
       "landing.download_src_title": "GitHub",

@@ -16,3 +16,9 @@ Typical deploy from this repo:
 2. Sync `server/public` and `server/src` to `/opt/ticknote-timeline/` (keep `data/`, `.env`, `node_modules`).
 3. `pm2 restart ticknote-timeline`.
 4. Verify the live URL (homepage / API as needed).
+
+## iOS Shortcut
+
+- Rebuild/sign with `python3 scripts/build-ios-shortcut.py` (HubSign → AEA1).
+- Serve `server/public/shortcuts/TickNote-Add-Session.shortcut`.
+- Do **not** use `shortcuts://import-shortcut?url=https://timeline.wangyang.wiki/...` — Apple only accepts iCloud share URLs. Homepage should link the HTTPS `.shortcut` file.

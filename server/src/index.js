@@ -102,15 +102,15 @@ app.use(
   express.static(PUBLIC_DIR, {
     setHeaders(res, filePath) {
       if (!String(filePath).endsWith(".shortcut")) return;
+      // Signed AEA1 files: iOS Shortcuts opens these from Safari/Chrome downloads.
       res.setHeader("Content-Type", "application/octet-stream");
       res.setHeader("Access-Control-Allow-Origin", "*");
       const download = String(res.req?.query?.download || "");
-      if (download === "1") {
-        res.setHeader(
-          "Content-Disposition",
-          'attachment; filename="TickNote-Add-Session.shortcut"'
-        );
-      }
+      const disposition =
+        download === "1"
+          ? 'attachment; filename="TickNote-Add-Session.shortcut"'
+          : 'inline; filename="TickNote-Add-Session.shortcut"';
+      res.setHeader("Content-Disposition", disposition);
     },
   })
 );

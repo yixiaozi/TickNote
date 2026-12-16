@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""Generate the unsigned TickNote iOS Shortcut (.shortcut) for /api/sessions/quick."""
+"""Build + Apple-sign the TickNote iOS Shortcut for /api/sessions/quick.
+
+Apple rejects shortcuts://import-shortcut unless the url= is an iCloud share
+link. Self-hosted files must be AEA1-signed so iPhone can open the .shortcut
+download in the Shortcuts app. Signing uses RoutineHub HubSign.
+"""
 
 from __future__ import annotations
 
+import json
 import plistlib
-import urllib.parse
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 
@@ -13,13 +20,10 @@ API_URL = "https://timeline.wangyang.wiki/api/sessions/quick"
 FILE_URL = (
     "https://timeline.wangyang.wiki/shortcuts/TickNote-Add-Session.shortcut"
 )
-OUT = (
-    Path(__file__).resolve().parent.parent
-    / "server"
-    / "public"
-    / "shortcuts"
-    / "TickNote-Add-Session.shortcut"
-)
+HUBSIGN_URL = "https://hubsign.routinehub.services/sign"
+OUT_DIR = Path(__file__).resolve().parent.parent / "server" / "public" / "shortcuts"
+OUT_UNSIGNED = OUT_DIR / "TickNote-Add-Session-unsigned.shortcut"
+OUT_SIGNED = OUT_DIR / "TickNote-Add-Session.shortcut"
 
 
 def dict_field(items: list) -> dict:
@@ -224,13 +228,12 @@ def build() -> dict:
         "WFURLContentItem",
     ]
 
+    # Match Apple unsigned export key set (HubSign / iOS import are picky).
     return {
         "WFWorkflowClientVersion": "1300.0.5",
         "WFWorkflowClientRelease": "3.0",
         "WFWorkflowMinimumClientVersion": 900,
         "WFWorkflowMinimumClientVersionString": "900",
-        "WFWorkflowHasOutputFallback": False,
-        "WFWorkflowHasShortcutInputVariables": False,
         "WFWorkflowIcon": {
             "WFWorkflowIconStartColor": 463140079,
             "WFWorkflowIconGlyphNumber": 59846,
@@ -246,25 +249,53 @@ def build() -> dict:
         ],
         "WFWorkflowInputContentItemClasses": input_classes,
         "WFWorkflowTypes": ["WatchKit", "NCWidget"],
-        "WFQuickActionSurfaces": [],
         "WFWorkflowActions": actions,
-        "WFWorkflowOutputContentItemClasses": [],
     }
 
 
-def main() -> None:
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    with OUT.open("wb") as f:
-        plistlib.dump(build(), f, fmt=plistlib.FMT_XML)
-    import_url = (
-        "shortcuts://import-shortcut?name="
-        + urllib.parse.quote("TickNote Add Session")
-        + "&url="
-        + urllib.parse.quote(FILE_URL, safe="")
+def sign_with_hubsign(workflow: dict) -> bytes:
+    xml = plistlib.dumps(workflow, fmt=plistlib.FMT_XML).decode("utf-8")
+    payload = json.dumps(
+        {"shortcutName": "TickNote Add Session", "shortcut": xml}
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        HUBSIGN_URL,
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "cherri/v2.3.0",
+            "Origin": "https://routinehub.co",
+            "Referer": "https://routinehub.co/",
+        },
+        method="POST",
     )
-    print(f"wrote {OUT} ({OUT.stat().st_size} bytes)")
-    print(import_url)
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        body = resp.read()
+    if not body.startswith(b"AEA1"):
+        raise RuntimeError(
+            f"HubSign response is not an AEA1 shortcut (head={body[:16]!r})"
+        )
+    return body
+
+
+def main() -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    workflow = build()
+    unsigned = plistlib.dumps(workflow, fmt=plistlib.FMT_BINARY)
+    OUT_UNSIGNED.write_bytes(unsigned)
+    signed = sign_with_hubsign(workflow)
+    OUT_SIGNED.write_bytes(signed)
+    print(f"wrote {OUT_UNSIGNED} ({OUT_UNSIGNED.stat().st_size} bytes, unsigned)")
+    print(f"wrote {OUT_SIGNED} ({OUT_SIGNED.stat().st_size} bytes, AEA1 signed)")
+    print(f"install URL (open on iPhone): {FILE_URL}")
+    print(
+        "note: shortcuts://import-shortcut only accepts iCloud share URLs; "
+        "use the HTTPS .shortcut file above."
+    )
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except urllib.error.URLError as err:
+        raise SystemExit(f"HubSign failed: {err}") from err
