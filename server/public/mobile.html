@@ -18,7 +18,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/mobile.css?v=20261217a" />
+    <link rel="stylesheet" href="/mobile.css?v=20261217b" />
     <script>
       (function () {
         try {
@@ -100,24 +100,27 @@
           </label>
           <label class="m-field">
             <span data-i18n="mobile.details">Details</span>
-            <textarea id="fDetails" name="details" rows="3" maxlength="8000"></textarea>
+            <textarea id="fDetails" name="details" rows="2" maxlength="8000"></textarea>
           </label>
-          <label class="m-field">
-            <span data-i18n="mobile.started">Started</span>
-            <!-- 日期默认跟当天/原记录走，界面只选时刻，避免两枚难看的日期 pill -->
-            <input id="fStartDate" name="startDate" type="hidden" required />
-            <input id="fStartTime" name="startTime" type="time" required class="m-time-only" />
-          </label>
-          <label class="m-field">
-            <span data-i18n="mobile.ended">Ended</span>
-            <input id="fEndDate" name="endDate" type="hidden" required />
-            <input id="fEndTime" name="endTime" type="time" required class="m-time-only" />
+          <!-- 日期隐藏；时刻与标签同一行，时长由起止自动算出（不可改） -->
+          <input id="fStartDate" name="startDate" type="hidden" required />
+          <input id="fEndDate" name="endDate" type="hidden" required />
+          <input id="fMinutes" name="minutes" type="hidden" value="0" />
+          <div class="m-range-block">
+            <label class="m-inline-field">
+              <span data-i18n="mobile.started">Started</span>
+              <input id="fStartTime" name="startTime" type="time" required class="m-time-only" />
+            </label>
+            <label class="m-inline-field">
+              <span data-i18n="mobile.ended">Ended</span>
+              <input id="fEndTime" name="endTime" type="time" required class="m-time-only" />
+            </label>
+            <p class="m-dur-line">
+              <span data-i18n="mobile.minutes">Minutes</span>
+              <strong id="fMinutesDisplay">—</strong>
+            </p>
             <p class="m-time-hint muted" id="overnightHint" hidden></p>
-          </label>
-          <label class="m-field">
-            <span data-i18n="mobile.minutes">Minutes</span>
-            <input id="fMinutes" name="minutes" type="number" min="0" step="0.1" inputmode="decimal" />
-          </label>
+          </div>
           <label class="m-check">
             <input id="fPrivate" name="private" type="checkbox" />
             <span data-i18n="mobile.private">Private</span>
@@ -141,8 +144,8 @@
       </div>
     </div>
 
-    <script src="/i18n.js?v=20261217a"></script>
-    <script src="/common.js?v=20261217a"></script>
-    <script src="/mobile.js?v=20261217a"></script>
+    <script src="/i18n.js?v=20261217b"></script>
+    <script src="/common.js?v=20261217b"></script>
+    <script src="/mobile.js?v=20261217b"></script>
   </body>
 </html>

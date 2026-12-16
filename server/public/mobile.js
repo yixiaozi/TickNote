@@ -22,6 +22,7 @@
   const fEndTime = document.getElementById("fEndTime");
   const overnightHint = document.getElementById("overnightHint");
   const fMinutes = document.getElementById("fMinutes");
+  const fMinutesDisplay = document.getElementById("fMinutesDisplay");
   const fPrivate = document.getElementById("fPrivate");
   const langBtn = document.getElementById("langBtn");
   const themeBtn = document.getElementById("themeBtn");
@@ -181,21 +182,9 @@
     if (fStartTime) fStartTime.value = startParts.time;
     if (fEndDate) fEndDate.value = endParts.date;
     if (fEndTime) fEndTime.value = endParts.time;
-    if (fMinutes) {
-      fMinutes.value =
-        session?.minutes != null
-          ? String(session.minutes)
-          : String(
-              Math.max(
-                0.1,
-                Math.round(
-                  ((Date.parse(endIso) - Date.parse(startIso)) / 60000) * 10
-                ) / 10
-              )
-            );
-    }
     if (fPrivate) fPrivate.checked = Boolean(session?.isPrivate);
-    paintOvernightHint();
+    // 时长只读：一律由起止时刻推算，避免与开始/结束矛盾（如截图里的 166）
+    syncMinutesFromRange();
 
     sheetOverlay?.classList.remove("hidden");
     sheetOverlay?.setAttribute("aria-hidden", "false");
@@ -249,31 +238,43 @@
     overnightHint.textContent = t("mobile.overnight_hint");
   }
 
-  function syncMinutesFromRange() {
+  function computedMinutes() {
     syncHiddenDatesFromTimes();
     const started = fromLocalDateParts(fStartDate?.value, fStartTime?.value);
     const ended = fromLocalDateParts(fEndDate?.value, fEndTime?.value);
-    if (!started || !ended || !fMinutes) return;
+    if (!started || !ended) return null;
     const mins =
       Math.round(((Date.parse(ended) - Date.parse(started)) / 60000) * 10) / 10;
-    if (Number.isFinite(mins) && mins >= 0) fMinutes.value = String(mins);
+    return Number.isFinite(mins) && mins >= 0 ? mins : null;
+  }
+
+  function syncMinutesFromRange() {
+    const mins = computedMinutes();
+    if (mins == null) {
+      if (fMinutes) fMinutes.value = "";
+      if (fMinutesDisplay) fMinutesDisplay.textContent = "—";
+      return;
+    }
+    if (fMinutes) fMinutes.value = String(mins);
+    if (fMinutesDisplay) {
+      fMinutesDisplay.textContent = formatDuration(mins);
+    }
   }
 
   function buildPayload(existing) {
+    syncHiddenDatesFromTimes();
     const startedAt = fromLocalDateParts(fStartDate?.value, fStartTime?.value);
     const endedAt = fromLocalDateParts(fEndDate?.value, fEndTime?.value);
     if (!startedAt || !endedAt) throw new Error(t("mobile.invalid_time"));
     if (Date.parse(endedAt) < Date.parse(startedAt)) {
       throw new Error(t("mobile.invalid_range"));
     }
-    const minutesRaw = Number(fMinutes?.value);
-    const minutes = Number.isFinite(minutesRaw)
-      ? Math.max(0, Math.round(minutesRaw * 10) / 10)
-      : Math.max(
-          0,
-          Math.round(((Date.parse(endedAt) - Date.parse(startedAt)) / 60000) * 10) /
-            10
-        );
+    const minutes = Math.max(
+      0,
+      Math.round(((Date.parse(endedAt) - Date.parse(startedAt)) / 60000) * 10) / 10
+    );
+    if (fMinutes) fMinutes.value = String(minutes);
+    if (fMinutesDisplay) fMinutesDisplay.textContent = formatDuration(minutes);
     const note = (fNote?.value || "").trim() || t("common.unnamed");
     return {
       ...(existing || {}),

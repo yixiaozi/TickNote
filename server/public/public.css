@@ -1188,10 +1188,13 @@ button {
   padding: 0;
 }
 
-/* 一天里的每条记录：正文在上，时间与时长在下（对齐手机管理页） */
+/* 一天里的每条记录：左侧开始/结束/时长，右侧标题与属性 */
 .entry {
-  display: block;
-  padding: 12px 15px 13px;
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 12px;
+  padding: 11px 15px 12px;
+  align-items: start;
 }
 
 .entry + .entry {
@@ -1200,33 +1203,47 @@ button {
 
 /* 首尾相接的连续记录：收紧间距、去掉硬分隔，读成一段流水而不是一块块卡片 */
 .entry.entry--join-next {
-  padding-bottom: 6px;
+  padding-bottom: 5px;
 }
 
 .entry.entry--join-prev {
-  padding-top: 6px;
+  padding-top: 5px;
   border-top-color: transparent;
+}
+
+.entry-time {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  color: var(--accent-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.entry-time .t1,
+.entry-time .t2 {
+  white-space: nowrap;
+}
+
+.entry-time .t2 {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.entry-time .t-overnight {
+  margin-top: 2px;
+  color: var(--muted-2);
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: normal;
 }
 
 .entry-body {
   min-width: 0;
-}
-
-.entry-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px 12px;
-  margin-top: 6px;
-}
-
-.entry-when {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.4;
-  letter-spacing: 0.01em;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .entry-note {
@@ -1288,18 +1305,19 @@ button {
   white-space: nowrap;
 }
 
-/* 使用时长：跟在起始时间同一行，弱化字色 */
+/* 时长：叠在开始/结束时刻下方 */
 .entry-dur {
-  margin: 0;
+  margin: 3px 0 0;
   padding: 0;
-  color: var(--accent-ink);
+  color: var(--muted-2);
   font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.4;
-  letter-spacing: 0.01em;
+  font-size: 10.5px;
+  line-height: 1.3;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  white-space: nowrap;
+  font-weight: 500;
+  white-space: normal;
+  word-break: keep-all;
 }
 
 .chip {
