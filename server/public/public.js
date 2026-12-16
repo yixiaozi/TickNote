@@ -674,6 +674,10 @@
   var dayFingerprint = "";
   var pollTimer = null;
   var pollInFlight = false;
+  var sseSource = null;
+  var sseWanted = false;
+  /** Fallback poll when SSE is quiet (10–30s band). */
+  var FALLBACK_POLL_MS = 20 * 1000;
 
   var cal = { open: false, y: 0, m: 0 };
   var rhythm = { open: false, y: 0 };
@@ -1890,7 +1894,7 @@
       .then(function (data) {
         applyPayload(data);
         renderAll();
-        startPolling();
+        startRealtime();
       })
       .catch(function (err) {
         state.status = err && err.code === 404 ? "notfound" : "error";
@@ -1933,9 +1937,79 @@
       });
   }
 
-  function startPolling() {
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(pollSelectedDay, 10 * 1000);
+  function stopFallbackPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function startFallbackPolling() {
+    stopFallbackPolling();
+    pollTimer = setInterval(pollSelectedDay, FALLBACK_POLL_MS);
+  }
+
+  function stopSse() {
+    sseWanted = false;
+    if (sseSource) {
+      try {
+        sseSource.close();
+      } catch (_e) {
+        /* ignore */
+      }
+      sseSource = null;
+    }
+  }
+
+  function connectSse() {
+    if (typeof EventSource === "undefined") return;
+    if (document.hidden || state.status !== "ok") return;
+    var username = state.username || usernameFromPath();
+    if (!username) return;
+
+    sseWanted = true;
+    if (sseSource) {
+      try {
+        sseSource.close();
+      } catch (_e) {
+        /* ignore */
+      }
+      sseSource = null;
+    }
+
+    var url =
+      "/api/public/" + encodeURIComponent(username) + "/events";
+    var es = new EventSource(url);
+    sseSource = es;
+
+    es.addEventListener("sessions", function () {
+      if (!sseWanted || document.hidden) return;
+      pollSelectedDay();
+    });
+
+    es.onerror = function () {
+      // Browser auto-reconnects; keep fallback polling as safety net.
+      if (!sseWanted) return;
+      if (es.readyState === EventSource.CLOSED) {
+        sseSource = null;
+      }
+    };
+  }
+
+  function startRealtime() {
+    startFallbackPolling();
+    connectSse();
+  }
+
+  function pauseRealtime() {
+    stopSse();
+    stopFallbackPolling();
+  }
+
+  function resumeRealtime() {
+    if (state.status !== "ok") return;
+    pollSelectedDay();
+    startRealtime();
   }
 
   /* ---------------- 语言 / 主题交互 ---------------- */
@@ -2520,7 +2594,11 @@
   });
 
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden && state.status === "ok") pollSelectedDay();
+    if (document.hidden) {
+      pauseRealtime();
+      return;
+    }
+    resumeRealtime();
   });
 
   document.documentElement.lang = locale === "zh" ? "zh-CN" : "en";

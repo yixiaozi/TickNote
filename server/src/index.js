@@ -800,6 +800,33 @@ function latestSessionEndIso(userId, beforeIso = null) {
   return null;
 }
 
+/** username(lowercase) → Set of SSE response objects for public-page live updates */
+const publicSseClients = new Map();
+
+function publicSseKey(username) {
+  return String(username || "")
+    .trim()
+    .toLowerCase();
+}
+
+function notifyPublicSessionsChanged(userId) {
+  const user = getUserById(userId);
+  if (!user || !user.is_public) return;
+  const key = publicSseKey(user.username);
+  const clients = publicSseClients.get(key);
+  if (!clients || !clients.size) return;
+  const payload = `event: sessions\ndata: ${JSON.stringify({
+    updatedAt: nowIso(),
+  })}\n\n`;
+  for (const res of clients) {
+    try {
+      res.write(payload);
+    } catch {
+      /* drop on next close */
+    }
+  }
+}
+
 function upsertSessionRow(userId, session) {
   const result = db
     .prepare(
@@ -841,7 +868,9 @@ function upsertSessionRow(userId, session) {
   } catch {
     /* ignore catalog errors */
   }
-  return result.changes > 0;
+  const changed = result.changes > 0;
+  if (changed) notifyPublicSessionsChanged(userId);
+  return changed;
 }
 
 app.get("/api/health", (_req, res) => {
@@ -1102,6 +1131,7 @@ app.put("/api/tags/catalog", authRequired, (req, res) => {
     req.user.id
   );
   const sessionsUpdated = rewriteUserSessionTags(req.user.id, rewrites);
+  if (sessionsUpdated > 0) notifyPublicSessionsChanged(req.user.id);
   res.json({
     ok: true,
     catalog: after,
@@ -1227,7 +1257,9 @@ app.post("/api/sync/push", authRequired, (req, res) => {
     return accepted;
   });
 
-  res.json({ ok: true, accepted: tx(items), total: items.length });
+  const accepted = tx(items);
+  if (accepted > 0) notifyPublicSessionsChanged(req.user.id);
+  res.json({ ok: true, accepted, total: items.length });
 });
 
 app.get("/api/sync/pull", authRequired, (req, res) => {
@@ -1595,6 +1627,54 @@ app.get("/api/public/:username", (req, res) => {
     day: dayOk ? day : null,
     totalSessions: publicRows.length,
   });
+});
+
+/** Live updates for a public page: push `sessions` when blocks are written/synced. */
+app.get("/api/public/:username/events", (req, res) => {
+  const user = getUserByUsername(String(req.params.username || "").trim());
+  if (!user || !user.is_public) {
+    return res.status(404).json(apiError(req, "public_not_found"));
+  }
+
+  const key = publicSseKey(user.username);
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  if (typeof res.flushHeaders === "function") res.flushHeaders();
+
+  try {
+    res.write(`event: ready\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+  } catch {
+    return;
+  }
+
+  let clients = publicSseClients.get(key);
+  if (!clients) {
+    clients = new Set();
+    publicSseClients.set(key, clients);
+  }
+  clients.add(res);
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`: ping\n\n`);
+    } catch {
+      /* closed */
+    }
+  }, 25000);
+
+  const cleanup = () => {
+    clearInterval(heartbeat);
+    const set = publicSseClients.get(key);
+    if (!set) return;
+    set.delete(res);
+    if (!set.size) publicSseClients.delete(key);
+  };
+
+  req.on("close", cleanup);
+  res.on("close", cleanup);
 });
 
 app.get("/api/public/:username/attachments/:sha256", (req, res) => {
