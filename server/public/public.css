@@ -1153,11 +1153,21 @@ button {
   display: grid;
   grid-template-columns: 54px 1fr;
   gap: 12px;
-  padding: 12px 15px 13px;
+  padding: 11px 15px 12px;
 }
 
 .entry + .entry {
   border-top: 1px solid var(--line-soft);
+}
+
+/* 首尾相接的连续记录：收紧间距、去掉硬分隔，读成一段流水而不是一块块卡片 */
+.entry.entry--join-next {
+  padding-bottom: 5px;
+}
+
+.entry.entry--join-prev {
+  padding-top: 5px;
+  border-top-color: transparent;
 }
 
 .entry-time {
@@ -1166,8 +1176,8 @@ button {
   gap: 1px;
   padding-top: 2px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.35;
   letter-spacing: 0.01em;
   color: var(--accent-ink);
   font-variant-numeric: tabular-nums;
@@ -1891,7 +1901,15 @@ button {
 
   .entry {
     grid-template-columns: 62px 1fr;
-    padding: 14px 20px 15px;
+    padding: 12px 20px 13px;
+  }
+
+  .entry.entry--join-next {
+    padding-bottom: 6px;
+  }
+
+  .entry.entry--join-prev {
+    padding-top: 6px;
   }
 
   .entry-note {

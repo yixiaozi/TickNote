@@ -993,6 +993,20 @@
     });
   }
 
+  /** 两条记录首尾相接（或重叠）视为连续；允许 2 分钟内的微小缝隙。 */
+  var ADJACENT_GAP_MS = 2 * 60 * 1000;
+
+  function sessionsAbut(a, b) {
+    var ra = sessionRangeMsForCover(a);
+    var rb = sessionRangeMsForCover(b);
+    if (!ra || !rb) return false;
+    var gap;
+    if (ra.to <= rb.from) gap = rb.from - ra.to;
+    else if (rb.to <= ra.from) gap = ra.from - rb.to;
+    else gap = 0;
+    return gap <= ADJACENT_GAP_MS;
+  }
+
   function sortBtnHtml() {
     var asc = dayOrder === "asc";
     return (
@@ -1183,7 +1197,8 @@
     return html;
   }
 
-  function renderEntry(s) {
+  function renderEntry(s, opts) {
+    opts = opts || {};
     var startIso = s.startedAt || sessionWhen(s);
     var endIso = s.endedAt || sessionWhen(s);
     var t1 = clock(startIso);
@@ -1197,11 +1212,10 @@
       return /^image\//.test(String(a.mime || "")) || /\.(png|jpe?g|gif|webp|bmp)$/i.test(String(a.name || ""));
     }).length;
 
+    // 时间列只强调开始时刻；结束由时长徽标表达，避免相邻条目重复写边界时间造成「断层空白感」
     var timeHtml = '<span class="t1">' + escapeHtml(t1) + "</span>";
     if (crossDay) {
       timeHtml += '<span class="t2">' + escapeHtml(L().since) + "</span>";
-    } else if (t2 && t2 !== t1) {
-      timeHtml += '<span class="t2">' + escapeHtml(t2) + "</span>";
     }
 
     var chips = "";
@@ -1223,9 +1237,14 @@
     }
 
     var longDetails = details.length > 110 || (details.match(/\n/g) || []).length > 2;
+    var cls = "entry";
+    if (opts.joinPrev) cls += " entry--join-prev";
+    if (opts.joinNext) cls += " entry--join-next";
 
     return (
-      '<li class="entry">' +
+      '<li class="' +
+      cls +
+      '">' +
       '<div class="entry-time">' +
       timeHtml +
       "</div>" +
@@ -1287,7 +1306,14 @@
       coverBarHtml(day) +
       "</header>" +
       '<ol class="entries">' +
-      list.map(renderEntry).join("") +
+      list
+        .map(function (s, i) {
+          return renderEntry(s, {
+            joinPrev: i > 0 && sessionsAbut(list[i - 1], s),
+            joinNext: i < list.length - 1 && sessionsAbut(s, list[i + 1]),
+          });
+        })
+        .join("") +
       "</ol>" +
       "</section>"
     );
