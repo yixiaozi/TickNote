@@ -19,6 +19,8 @@ const {
   createAccountClient,
   mergeSessions,
   findRecentForeignSessions,
+  selectSessionsToPush,
+  maxSessionStamp,
 } = require("./sync-account");
 const {
   createLocalMcpServer,
@@ -78,6 +80,12 @@ let appLocale = "en";
 let localMcp = null;
 /** @type {string | null} */
 let lastSyncAt = null;
+/** Cursor for dirty push — only sessions newer than this stamp are uploaded. */
+/** @type {string | null} */
+let lastPushAt = null;
+/** Attachment shas already known present on the server (skip re-upload). */
+/** @type {Set<string>} */
+let uploadedAttachmentShas = new Set();
 /** @type {string[]} */
 let dismissedGaps = [];
 /** @type {NodeJS.Timeout | null} */
@@ -352,6 +360,21 @@ function loadSettings() {
   if (typeof data.lastSyncAt === "string") {
     lastSyncAt = data.lastSyncAt;
   }
+  if (typeof data.lastPushAt === "string") {
+    lastPushAt = data.lastPushAt;
+  }
+  if (Array.isArray(data.uploadedAttachmentShas)) {
+    uploadedAttachmentShas = new Set(
+      data.uploadedAttachmentShas
+        .map((s) =>
+          String(s || "")
+            .trim()
+            .toLowerCase()
+        )
+        .filter((s) => /^[a-f0-9]{64}$/.test(s))
+        .slice(0, 20000)
+    );
+  }
   if (typeof data.mcpEnabled === "boolean") {
     mcpEnabled = data.mcpEnabled;
   }
@@ -419,6 +442,8 @@ function saveSettings() {
       accountUsername,
       syncApiBase,
       lastSyncAt,
+      lastPushAt,
+      uploadedAttachmentShas: [...uploadedAttachmentShas].slice(-20000),
       mcpEnabled,
       mcpPort,
       mcpToken,
@@ -703,9 +728,31 @@ function logoutAccount() {
   accountToken = "";
   accountUsername = "";
   lastSyncAt = null;
+  lastPushAt = null;
+  uploadedAttachmentShas = new Set();
   saveSettings();
   refreshTrayMenu();
   broadcastSettings();
+}
+
+function rememberUploadedAttachment(sha256) {
+  const hash = String(sha256 || "")
+    .trim()
+    .toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(hash)) return;
+  if (uploadedAttachmentShas.has(hash)) return;
+  uploadedAttachmentShas.add(hash);
+  if (uploadedAttachmentShas.size > 20000) {
+    uploadedAttachmentShas = new Set([...uploadedAttachmentShas].slice(-15000));
+  }
+}
+
+function rememberAttachmentsFromSessions(sessions) {
+  for (const session of sessions || []) {
+    for (const att of normalizeAttachments(session.attachments)) {
+      rememberUploadedAttachment(att.sha256);
+    }
+  }
 }
 
 function formatLastSyncLabel() {
@@ -804,17 +851,26 @@ function broadcastLocale() {
 }
 
 async function pushLocalSessions() {
-  if (!accountToken) return;
+  if (!accountToken) return { pushed: 0 };
   const sessions = loadSessions().map((s) => ({
     ...s,
     updatedAt: s.updatedAt || s.endedAt || s.startedAt || new Date().toISOString(),
   }));
-  for (const session of sessions) {
+  const dirty = selectSessionsToPush(sessions, lastPushAt);
+  if (!dirty.length) return { pushed: 0 };
+
+  for (const session of dirty) {
     for (const att of normalizeAttachments(session.attachments)) {
       await uploadAttachmentIfLoggedIn(att);
     }
   }
-  await accountApi.push(sessions);
+  await accountApi.push(dirty);
+  const advanced = maxSessionStamp(dirty);
+  if (advanced && (!lastPushAt || advanced > lastPushAt)) {
+    lastPushAt = advanced;
+  }
+  saveSettings();
+  return { pushed: dirty.length };
 }
 
 async function pullRemoteSessions({ full = false } = {}) {
@@ -836,6 +892,8 @@ async function pullRemoteSessions({ full = false } = {}) {
   saveSessions(adjacent.sessions);
   broadcastSessions(adjacent.sessions);
   lastSyncAt = payload.serverTime || new Date().toISOString();
+  // Remote rows (and their attachment shas) are already on the server.
+  rememberAttachmentsFromSessions(incoming);
   saveSettings();
   ensureAttachmentsCached(adjacent.sessions).catch(() => {});
 
@@ -904,6 +962,7 @@ async function syncNow({
       // cloud copy and make the new row vanish for a few seconds.
       await pushLocalSessions();
       await pullRemoteSessions({ full: fullPull });
+      // Second pass only sends rows dirtied by merge / adjacent collapse.
       await pushLocalSessions();
     } else {
       await pullRemoteSessions({ full: fullPull });
@@ -914,7 +973,7 @@ async function syncNow({
     } catch {
       /* catalog sync is best-effort */
     }
-    lastSyncAt = new Date().toISOString();
+    // Keep lastSyncAt from pull (serverTime). Do not overwrite with client clock.
     saveSettings();
     refreshTrayMenu();
     broadcastSettings();
@@ -1158,14 +1217,34 @@ function storeAttachmentBuffer(buffer, { name, mime } = {}) {
 
 async function uploadAttachmentIfLoggedIn(meta) {
   if (!accountToken || !meta?.sha256) return meta;
-  const localPath = attachmentLocalPath(meta.sha256);
+  const sha = String(meta.sha256)
+    .trim()
+    .toLowerCase();
+  if (uploadedAttachmentShas.has(sha)) return meta;
+
+  const localPath = attachmentLocalPath(sha);
   if (!fs.existsSync(localPath)) return meta;
+
+  try {
+    // Skip POST when the blob is already on the server.
+    const exists = await accountApi.attachmentExists(sha);
+    if (exists) {
+      rememberUploadedAttachment(sha);
+      saveSettings();
+      return meta;
+    }
+  } catch {
+    // HEAD failed (offline / older server) — fall through to upload.
+  }
+
   try {
     const buffer = fs.readFileSync(localPath);
     const result = await accountApi.uploadAttachment(buffer, {
       name: meta.name,
       mime: meta.mime,
     });
+    rememberUploadedAttachment(sha);
+    saveSettings();
     return result?.attachment || meta;
   } catch {
     return meta;
@@ -3201,8 +3280,7 @@ if (!gotLock) {
     }
 
     Menu.setApplicationMenu(null);
-    // Show UI first. Full pull/push of ~10k rows can take a long time; awaiting
-    // it before createWindow made the app look frozen on open.
+    // Show UI first. Sync runs in the background (incremental when lastSyncAt exists).
     createWindow();
     createTray();
     startSyncTimer();
@@ -3211,7 +3289,8 @@ if (!gotLock) {
     });
 
     if (accountToken) {
-      syncNow({ quiet: true, fullPull: true })
+      // Incremental by default; first login (no lastSyncAt) still full-pulls.
+      syncNow({ quiet: true })
         .then(() => {
           const rebased = rebaseDraftAgainstSessions();
           if (rebased) sendToRenderer("countdown:rebase-draft", rebased);

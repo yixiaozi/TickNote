@@ -1563,10 +1563,27 @@ function guessMimeFromName(name) {
   return map[ext] || "application/octet-stream";
 }
 
-app.get("/api/attachments/:sha256", authRequired, (req, res) => {
-  const sha256 = String(req.params.sha256 || "")
+function attachmentShaParam(req) {
+  return String(req.params.sha256 || "")
     .trim()
     .toLowerCase();
+}
+
+/** Existence probe for clients that skip re-uploading known blobs. */
+app.head("/api/attachments/:sha256", authRequired, (req, res) => {
+  const sha256 = attachmentShaParam(req);
+  if (!/^[a-f0-9]{64}$/.test(sha256)) {
+    return res.status(400).end();
+  }
+  const filePath = userAttachmentPath(req.user.id, sha256);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).end();
+  }
+  return res.status(200).end();
+});
+
+app.get("/api/attachments/:sha256", authRequired, (req, res) => {
+  const sha256 = attachmentShaParam(req);
   if (!/^[a-f0-9]{64}$/.test(sha256)) {
     return res.status(400).json(apiError(req, "attachment_invalid"));
   }

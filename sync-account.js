@@ -131,6 +131,31 @@ function createAccountClient(getState) {
       const q = since ? `?since=${encodeURIComponent(since)}` : "";
       return api("GET", `/api/sync/pull${q}`);
     },
+    /** Cheap existence probe — avoids re-uploading bytes the server already has. */
+    async attachmentExists(sha256) {
+      const hash = String(sha256 || "")
+        .trim()
+        .toLowerCase();
+      if (!/^[a-f0-9]{64}$/.test(hash)) return false;
+      const { apiBase, token, locale } = getState();
+      const url = new URL(
+        `/api/attachments/${encodeURIComponent(hash)}`,
+        (apiBase || DEFAULT_API_BASE).replace(/\/$/, "/")
+      );
+      return new Promise((resolve, reject) => {
+        const req = net.request({ method: "HEAD", url: url.toString() });
+        if (token) req.setHeader("Authorization", `Bearer ${token}`);
+        if (locale) req.setHeader("X-TickNote-Locale", locale || "en");
+        req.on("response", (res) => {
+          res.on("data", () => {});
+          res.on("end", () => {
+            resolve(res.statusCode >= 200 && res.statusCode < 300);
+          });
+        });
+        req.on("error", reject);
+        req.end();
+      });
+    },
     async uploadAttachment(buffer, { name, mime } = {}) {
       const { apiBase, token, locale } = getState();
       const result = await requestBinary(
@@ -173,6 +198,31 @@ function sessionStamp(session) {
   return String(
     session.updatedAt || session.endedAt || session.startedAt || ""
   );
+}
+
+/**
+ * Sessions changed since the last successful push cursor.
+ * When `sincePushAt` is empty, returns all sessions (first push / migration).
+ */
+function selectSessionsToPush(sessions, sincePushAt) {
+  const list = Array.isArray(sessions) ? sessions : [];
+  const since = String(sincePushAt || "").trim();
+  if (!since) return list.slice();
+  return list.filter((session) => {
+    const stamp = sessionStamp(session);
+    // Missing stamp: treat as dirty so it is not stranded locally.
+    return !stamp || stamp > since;
+  });
+}
+
+/** Max ISO-ish stamp among sessions (lexicographic for standard ISO-8601). */
+function maxSessionStamp(sessions) {
+  let max = "";
+  for (const session of sessions || []) {
+    const stamp = sessionStamp(session);
+    if (stamp && stamp > max) max = stamp;
+  }
+  return max;
 }
 
 function mergeDetailsPreferPresent(a, b) {
@@ -383,4 +433,7 @@ module.exports = {
   createAccountClient,
   mergeSessions,
   findRecentForeignSessions,
+  sessionStamp,
+  selectSessionsToPush,
+  maxSessionStamp,
 };
