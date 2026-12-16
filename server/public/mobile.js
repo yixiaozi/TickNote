@@ -16,8 +16,10 @@
   const formStatus = document.getElementById("formStatus");
   const fNote = document.getElementById("fNote");
   const fDetails = document.getElementById("fDetails");
-  const fStarted = document.getElementById("fStarted");
-  const fEnded = document.getElementById("fEnded");
+  const fStartDate = document.getElementById("fStartDate");
+  const fStartTime = document.getElementById("fStartTime");
+  const fEndDate = document.getElementById("fEndDate");
+  const fEndTime = document.getElementById("fEndTime");
   const fMinutes = document.getElementById("fMinutes");
   const fPrivate = document.getElementById("fPrivate");
   const langBtn = document.getElementById("langBtn");
@@ -57,18 +59,19 @@
     return dayKeyFromDate(d);
   }
 
-  function toLocalInput(iso) {
-    if (!iso) return "";
+  function toLocalDateParts(iso) {
+    if (!iso) return { date: "", time: "" };
     const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "";
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-      d.getHours()
-    )}:${pad(d.getMinutes())}`;
+    if (Number.isNaN(d.getTime())) return { date: "", time: "" };
+    return {
+      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    };
   }
 
-  function fromLocalInput(val) {
-    if (!val) return null;
-    const d = new Date(val);
+  function fromLocalDateParts(dateVal, timeVal) {
+    if (!dateVal || !timeVal) return null;
+    const d = new Date(`${dateVal}T${timeVal}`);
     return Number.isNaN(d.getTime()) ? null : d.toISOString();
   }
 
@@ -168,11 +171,15 @@
     const startIso =
       session?.startedAt ||
       new Date(now.getTime() - 25 * 60000).toISOString();
+    const startParts = toLocalDateParts(startIso);
+    const endParts = toLocalDateParts(endIso);
 
     if (fNote) fNote.value = session?.note || "";
     if (fDetails) fDetails.value = session?.details || "";
-    if (fStarted) fStarted.value = toLocalInput(startIso);
-    if (fEnded) fEnded.value = toLocalInput(endIso);
+    if (fStartDate) fStartDate.value = startParts.date;
+    if (fStartTime) fStartTime.value = startParts.time;
+    if (fEndDate) fEndDate.value = endParts.date;
+    if (fEndTime) fEndTime.value = endParts.time;
     if (fMinutes) {
       fMinutes.value =
         session?.minutes != null
@@ -190,21 +197,26 @@
 
     sheetOverlay?.classList.remove("hidden");
     sheetOverlay?.setAttribute("aria-hidden", "false");
+    document.body.classList.add("sheet-open");
     document.body.style.overflow = "hidden";
-    window.requestAnimationFrame(() => fNote?.focus());
+    window.requestAnimationFrame(() => {
+      fNote?.focus();
+      fNote?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    });
   }
 
   function closeSheet() {
     sheetOverlay?.classList.add("hidden");
     sheetOverlay?.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("sheet-open");
     document.body.style.overflow = "";
     editingId = null;
     if (formStatus) formStatus.textContent = "";
   }
 
   function syncMinutesFromRange() {
-    const started = fromLocalInput(fStarted?.value);
-    const ended = fromLocalInput(fEnded?.value);
+    const started = fromLocalDateParts(fStartDate?.value, fStartTime?.value);
+    const ended = fromLocalDateParts(fEndDate?.value, fEndTime?.value);
     if (!started || !ended || !fMinutes) return;
     const mins =
       Math.round(((Date.parse(ended) - Date.parse(started)) / 60000) * 10) / 10;
@@ -212,8 +224,8 @@
   }
 
   function buildPayload(existing) {
-    const startedAt = fromLocalInput(fStarted?.value);
-    const endedAt = fromLocalInput(fEnded?.value);
+    const startedAt = fromLocalDateParts(fStartDate?.value, fStartTime?.value);
+    const endedAt = fromLocalDateParts(fEndDate?.value, fEndTime?.value);
     if (!startedAt || !endedAt) throw new Error(t("mobile.invalid_time"));
     if (Date.parse(endedAt) < Date.parse(startedAt)) {
       throw new Error(t("mobile.invalid_range"));
@@ -408,8 +420,21 @@
   deleteBtn?.addEventListener("click", () => {
     deleteBlock().catch(() => {});
   });
-  fStarted?.addEventListener("change", syncMinutesFromRange);
-  fEnded?.addEventListener("change", syncMinutesFromRange);
+  [fStartDate, fStartTime, fEndDate, fEndTime].forEach((el) => {
+    el?.addEventListener("change", syncMinutesFromRange);
+  });
+
+  // Keep focused fields visible above the iOS keyboard inside the sheet.
+  ["focusin"].forEach((evt) => {
+    blockForm?.addEventListener(evt, (event) => {
+      const el = event.target;
+      if (!(el instanceof HTMLElement)) return;
+      if (!["INPUT", "TEXTAREA"].includes(el.tagName)) return;
+      window.setTimeout(() => {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+      }, 250);
+    });
+  });
 
   langBtn?.addEventListener("click", () => {
     const next = getLocale() === "zh" ? "en" : "zh";

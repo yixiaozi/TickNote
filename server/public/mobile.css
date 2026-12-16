@@ -161,10 +161,57 @@ body.m-body {
   align-items: center;
   justify-content: center;
   text-decoration: none;
+  padding: 0;
 }
 
 .m-icon.link {
   color: var(--ink-2);
+}
+
+.m-icon svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.m-icon .ico-sun {
+  display: none;
+}
+
+.m-icon .ico-moon {
+  display: block;
+}
+
+:root[data-theme="dark"] .m-icon .ico-sun {
+  display: block;
+}
+
+:root[data-theme="dark"] .m-icon .ico-moon {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .m-icon .ico-sun {
+    display: block;
+  }
+  :root:not([data-theme="light"]) .m-icon .ico-moon {
+    display: none;
+  }
+}
+
+.m-text-btn {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 650;
+  min-height: 44px;
+  padding: 0 8px;
+  cursor: pointer;
 }
 
 .m-main {
@@ -321,6 +368,10 @@ body.m-body {
   background: var(--accent-ink);
 }
 
+body.sheet-open .m-fab {
+  display: none;
+}
+
 .m-sheet-overlay {
   position: fixed;
   inset: 0;
@@ -403,21 +454,26 @@ body.m-body {
   min-height: 48px;
 }
 
+.m-field input:focus,
+.m-field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
 .m-field textarea {
   min-height: 88px;
   resize: vertical;
 }
 
-.m-row2 {
+.m-time-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 8px;
 }
 
-@media (max-width: 420px) {
-  .m-row2 {
-    grid-template-columns: 1fr;
-  }
+.m-time-row input {
+  min-width: 0;
 }
 
 .m-check {
