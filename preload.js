@@ -26,6 +26,11 @@ contextBridge.exposeInMainWorld("countdownApi", {
     return () =>
       ipcRenderer.removeListener("countdown:restart-from-remote", listener);
   },
+  onRebaseDraft(callback) {
+    const listener = (_event, draft) => callback(draft || null);
+    ipcRenderer.on("countdown:rebase-draft", listener);
+    return () => ipcRenderer.removeListener("countdown:rebase-draft", listener);
+  },
   onFlushDraft(callback) {
     const listener = () => callback();
     ipcRenderer.on("countdown:flush-draft", listener);

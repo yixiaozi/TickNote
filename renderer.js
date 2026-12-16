@@ -817,6 +817,13 @@ if (window.countdownApi?.onRestartFromRemote) {
   });
 }
 
+if (window.countdownApi?.onRebaseDraft) {
+  window.countdownApi.onRebaseDraft((draft) => {
+    // Keep the typed note; only recount time from the newest record edge.
+    applyDraftState(draft, { syncFields: false }).catch(() => {});
+  });
+}
+
 if (window.countdownApi?.onFlushDraft) {
   window.countdownApi.onFlushDraft(() => {
     persistDraft(true);
@@ -907,14 +914,7 @@ function isBlankNote(note) {
 
 const DRAFT_RESUME_MAX_MS = 12 * 60 * 60 * 1000;
 
-async function restoreDraftIfAny() {
-  if (!window.countdownApi?.getDraft) return false;
-  let draft = null;
-  try {
-    draft = await window.countdownApi.getDraft();
-  } catch {
-    return false;
-  }
+async function applyDraftState(draft, { syncFields = true } = {}) {
   if (!draft || typeof draft !== "object" || !draft.startedAt) return false;
   const start = new Date(draft.startedAt);
   if (Number.isNaN(start.getTime())) return false;
@@ -934,26 +934,41 @@ async function restoreDraftIfAny() {
   sessionStartedAt = start;
   activeElapsedMs = elapsed;
   // Align to wall clock so offline minutes don't replay tick beeps.
+  // Prefer recomputed wall cycles; draft.rounds may be stale before rebase.
   completedLoops = Math.floor(activeElapsedMs / DURATION_MS);
   lastDisplaySec = -1;
   lastCompletedLoops = -1;
   zeroHoldUntil = 0;
   lastDraftSaveAt = 0;
 
-  noteInput.value = isBlankNote(draft.note) ? "" : String(draft.note || "");
-  if (detailsInput) detailsInput.value = String(draft.details || "");
-  draftAttachments = Array.isArray(draft.attachments)
-    ? [...draft.attachments]
-    : [];
-  draftTags = normalizeDraftTags(draft.tags);
-  // Also harvest any leftover #tags still sitting in the restored note.
-  harvestTagsFromNoteInput();
+  if (syncFields) {
+    noteInput.value = isBlankNote(draft.note) ? "" : String(draft.note || "");
+    if (detailsInput) detailsInput.value = String(draft.details || "");
+    draftAttachments = Array.isArray(draft.attachments)
+      ? [...draft.attachments]
+      : [];
+    draftTags = normalizeDraftTags(draft.tags);
+    // Also harvest any leftover #tags still sitting in the restored note.
+    harvestTagsFromNoteInput();
+    syncDetailsVisibility();
+    await renderAttachRow();
+    syncWidgetHeight();
+  }
 
-  syncDetailsVisibility();
-  await renderAttachRow();
-  syncWidgetHeight();
   renderLoopCount(completedLoops);
+  updateTray(timeEl?.textContent || "1:00", completedLoops);
   return true;
+}
+
+async function restoreDraftIfAny() {
+  if (!window.countdownApi?.getDraft) return false;
+  let draft = null;
+  try {
+    draft = await window.countdownApi.getDraft();
+  } catch {
+    return false;
+  }
+  return applyDraftState(draft, { syncFields: true });
 }
 
 renderLoopCount(0);

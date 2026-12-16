@@ -19,7 +19,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/public.css?v=20261216a" />
+    <link rel="stylesheet" href="/public.css?v=20261216e" />
     <script>
       /* 先定主题，避免首屏闪白 */
       (function () {
@@ -178,6 +178,25 @@
       </div>
     </div>
 
-    <script src="/public.js?v=20261216a"></script>
+    <div class="cover-tip" id="coverTip" hidden></div>
+
+    <div class="lightbox" id="lightbox" hidden>
+      <div class="lightbox-scrim" id="lightboxScrim"></div>
+      <figure class="lightbox-panel" role="dialog" aria-modal="true" aria-labelledby="lightboxCap">
+        <button type="button" class="lightbox-close" id="lightboxClose" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5" /></svg>
+        </button>
+        <button type="button" class="lightbox-nav prev" id="lightboxPrev" aria-label="上一张" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6" /></svg>
+        </button>
+        <img id="lightboxImg" alt="" />
+        <button type="button" class="lightbox-nav next" id="lightboxNext" aria-label="下一张" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg>
+        </button>
+        <figcaption class="lightbox-cap" id="lightboxCap"></figcaption>
+      </figure>
+    </div>
+
+    <script src="/public.js?v=20261216e"></script>
   </body>
 </html>

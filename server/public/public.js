@@ -131,6 +131,10 @@
           (isToday ? "；竖线是现在" : "")
         );
       },
+      coverTip: function (t1, t2, note) {
+        if (t2 && t2 !== t1) return t1 + "–" + t2 + " · " + note;
+        return t1 + " · " + note;
+      },
     },
     en: {
       brand: "Timeline",
@@ -245,6 +249,10 @@
           "% of the 24-hour day" +
           (isToday ? "; the tick marks now" : "")
         );
+      },
+      coverTip: function (t1, t2, note) {
+        if (t2 && t2 !== t1) return t1 + "–" + t2 + " · " + note;
+        return t1 + " · " + note;
       },
     },
   };
@@ -411,69 +419,103 @@
     return guess - tzOffsetMs(new Date(guess));
   }
 
+  function sessionRangeMsForCover(s) {
+    var from = new Date(s.startedAt || sessionWhen(s)).getTime();
+    if (!Number.isFinite(from)) return null;
+    var to;
+    if (s.endedAt) {
+      to = new Date(s.endedAt).getTime();
+      if (!Number.isFinite(to)) to = from;
+    } else if (Number(s.minutes) > 0) {
+      to = from + Number(s.minutes) * 60000;
+    } else {
+      to = from + 60000;
+    }
+    if (!(to > from)) to = from + 60000;
+    return { from: from, to: to };
+  }
+
   function dayCoverage(list, key) {
     var dayStart = dayStartMs(key);
     var dayEnd = dayStart + 24 * 3600 * 1000;
-    var ranges = [];
+    var pieces = [];
     (list || []).forEach(function (s) {
-      if (!s) return;
-      var from = new Date(s.startedAt || sessionWhen(s)).getTime();
-      if (!Number.isFinite(from)) return;
-      var to;
-      if (s.endedAt) {
-        to = new Date(s.endedAt).getTime();
-        if (!Number.isFinite(to)) to = from;
-      } else if (Number(s.minutes) > 0) {
-        to = from + Number(s.minutes) * 60000;
-      } else {
-        to = from + 60000;
-      }
-      if (!(to > from)) to = from + 60000;
-      var a = Math.max(from, dayStart);
-      var b = Math.min(to, dayEnd);
-      if (b > a) ranges.push([a, b]);
+      if (!s || s.deleted) return;
+      var range = sessionRangeMsForCover(s);
+      if (!range) return;
+      var a = Math.max(range.from, dayStart);
+      var b = Math.min(range.to, dayEnd);
+      if (!(b > a)) return;
+      var note = sessionTitleText(s) || L().untitled;
+      var fullStart = clock(new Date(range.from).toISOString());
+      var fullEnd = clock(new Date(range.to).toISOString());
+      var cross =
+        dayKey(new Date(range.from).toISOString()) !==
+        dayKey(new Date(range.to).toISOString());
+      var tip = L().coverTip(fullStart, fullEnd, note);
+      if (cross) tip += " · " + L().overnight;
+      pieces.push({
+        from: a,
+        to: b,
+        note: note,
+        tip: tip,
+      });
     });
-    ranges.sort(function (x, y) {
-      return x[0] - y[0];
+    pieces.sort(function (x, y) {
+      return x.from - y.from || x.to - y.to;
     });
+
+    // 覆盖率仍按合并区间算，避免重叠重复累计
     var merged = [];
-    ranges.forEach(function (r) {
-      if (!merged.length || r[0] > merged[merged.length - 1][1]) {
-        merged.push([r[0], r[1]]);
-      } else if (r[1] > merged[merged.length - 1][1]) {
-        merged[merged.length - 1][1] = r[1];
+    pieces.forEach(function (p) {
+      if (!merged.length || p.from > merged[merged.length - 1][1]) {
+        merged.push([p.from, p.to]);
+      } else if (p.to > merged[merged.length - 1][1]) {
+        merged[merged.length - 1][1] = p.to;
       }
     });
     var totalMs = 0;
-    var spans = merged.map(function (r) {
+    merged.forEach(function (r) {
       totalMs += r[1] - r[0];
-      return [(r[0] - dayStart) / 60000, (r[1] - dayStart) / 60000];
     });
     var minutes = Math.round(totalMs / 60000);
     var pct = Math.round((totalMs / 86400000) * 100);
     if (pct < 0) pct = 0;
     if (pct > 100) pct = 100;
-    return { spans: spans, minutes: minutes, pct: pct };
+
+    var segs = pieces.map(function (p) {
+      return {
+        left: ((p.from - dayStart) / 86400000) * 100,
+        width: ((p.to - p.from) / 86400000) * 100,
+        tip: p.tip,
+        note: p.note,
+      };
+    });
+    return { segs: segs, minutes: minutes, pct: pct };
   }
 
   function coverBarHtml(day) {
-    var source = (state.sessions && state.sessions.length) ? state.sessions : day.list;
+    // 必须用全量 sessions：跨夜记录归在开始那天，但仍要画到次日 0 点之后
+    var source =
+      state.sessions && state.sessions.length ? state.sessions : day.list || [];
     var cov = dayCoverage(source, day.key);
     var isToday = day.key === dayKey(new Date().toISOString());
     var label = L().coverAria(dur(cov.minutes), cov.pct, isToday);
     var segs = "";
     var i;
-    for (i = 0; i < cov.spans.length; i++) {
-      var fromMin = cov.spans[i][0];
-      var toMin = cov.spans[i][1];
-      var left = (fromMin / (24 * 60)) * 100;
-      var width = ((toMin - fromMin) / (24 * 60)) * 100;
+    for (i = 0; i < cov.segs.length; i++) {
+      var seg = cov.segs[i];
+      var w = Math.max(seg.width, 0.12);
       segs +=
-        '<i class="cover-seg" style="left:' +
-        left.toFixed(3) +
+        '<button type="button" class="cover-seg" style="left:' +
+        seg.left.toFixed(3) +
         "%;width:" +
-        width.toFixed(3) +
-        '%" aria-hidden="true"></i>';
+        w.toFixed(3) +
+        '%" data-tip="' +
+        escapeHtml(seg.tip) +
+        '" aria-label="' +
+        escapeHtml(seg.tip) +
+        '"></button>';
     }
     var nowHtml = "";
     if (isToday) {
@@ -486,9 +528,7 @@
       }
     }
     return (
-      '<div class="day-cover" role="img" aria-label="' +
-      escapeHtml(label) +
-      '" title="' +
+      '<div class="day-cover" aria-label="' +
       escapeHtml(label) +
       '">' +
       '<span class="cover-track">' +
@@ -576,6 +616,14 @@
     nextDayBtn: document.getElementById("nextDayBtn"),
     timeline: document.getElementById("timeline"),
     dayStage: document.getElementById("dayStage"),
+    coverTip: document.getElementById("coverTip"),
+    lightbox: document.getElementById("lightbox"),
+    lightboxScrim: document.getElementById("lightboxScrim"),
+    lightboxImg: document.getElementById("lightboxImg"),
+    lightboxCap: document.getElementById("lightboxCap"),
+    lightboxClose: document.getElementById("lightboxClose"),
+    lightboxPrev: document.getElementById("lightboxPrev"),
+    lightboxNext: document.getElementById("lightboxNext"),
     footNote: document.getElementById("footNote"),
     brandLink: document.getElementById("brandLink"),
     brandText: document.getElementById("brandText"),
@@ -1104,13 +1152,17 @@
         /^image\//.test(String(att.mime || "")) || /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(name);
       if (isImg) {
         imgs.push(
-          '<a class="attach" href="' +
+          '<button type="button" class="attach" data-lightbox-src="' +
             escapeHtml(url) +
-            '" target="_blank" rel="noopener"><img src="' +
+            '" data-lightbox-alt="' +
+            escapeHtml(name) +
+            '" aria-label="' +
+            escapeHtml(name) +
+            '"><img src="' +
             escapeHtml(url) +
             '" alt="' +
             escapeHtml(name) +
-            '" loading="lazy" decoding="async" /></a>'
+            '" loading="lazy" decoding="async" /></button>'
         );
       } else {
         files.push(
@@ -2130,7 +2182,124 @@
     });
   }
 
+  var lightbox = { open: false, items: [], index: 0 };
+
+  function syncLightboxNav() {
+    var multi = lightbox.items.length > 1;
+    if (el.lightboxPrev) el.lightboxPrev.hidden = !multi;
+    if (el.lightboxNext) el.lightboxNext.hidden = !multi;
+  }
+
+  function paintLightbox() {
+    var item = lightbox.items[lightbox.index];
+    if (!item || !el.lightboxImg) return;
+    el.lightboxImg.src = item.src;
+    el.lightboxImg.alt = item.alt || "";
+    if (el.lightboxCap) {
+      var label = item.alt || "";
+      if (lightbox.items.length > 1) {
+        label =
+          lightbox.index +
+          1 +
+          " / " +
+          lightbox.items.length +
+          (label ? " · " + label : "");
+      }
+      el.lightboxCap.textContent = label;
+      el.lightboxCap.hidden = !label;
+    }
+    syncLightboxNav();
+  }
+
+  function openLightboxFrom(btn) {
+    if (!el.lightbox || !btn) return;
+    var grid = btn.closest(".attach-grid");
+    var nodes = grid
+      ? grid.querySelectorAll("[data-lightbox-src]")
+      : [btn];
+    var items = [];
+    var index = 0;
+    for (var i = 0; i < nodes.length; i += 1) {
+      var src = nodes[i].getAttribute("data-lightbox-src");
+      if (!src) continue;
+      if (nodes[i] === btn) index = items.length;
+      items.push({
+        src: src,
+        alt: nodes[i].getAttribute("data-lightbox-alt") || "",
+      });
+    }
+    if (!items.length) return;
+    lightbox.open = true;
+    lightbox.items = items;
+    lightbox.index = index;
+    el.lightbox.hidden = false;
+    document.body.classList.add("sheet-open");
+    paintLightbox();
+    if (el.lightboxClose && el.lightboxClose.focus) {
+      try {
+        el.lightboxClose.focus({ preventScroll: true });
+      } catch (err) {}
+    }
+  }
+
+  function closeLightbox() {
+    if (!lightbox.open) {
+      if (el.lightbox) el.lightbox.hidden = true;
+      return;
+    }
+    lightbox.open = false;
+    lightbox.items = [];
+    lightbox.index = 0;
+    if (el.lightbox) el.lightbox.hidden = true;
+    if (el.lightboxImg) {
+      el.lightboxImg.removeAttribute("src");
+      el.lightboxImg.alt = "";
+    }
+    document.body.classList.remove("sheet-open");
+  }
+
+  function stepLightbox(delta) {
+    if (!lightbox.open || lightbox.items.length < 2) return;
+    var n = lightbox.items.length;
+    lightbox.index = (lightbox.index + delta + n) % n;
+    paintLightbox();
+  }
+
+  if (el.lightboxClose) {
+    el.lightboxClose.addEventListener("click", function () {
+      closeLightbox();
+    });
+  }
+  if (el.lightboxScrim) {
+    el.lightboxScrim.addEventListener("click", function () {
+      closeLightbox();
+    });
+  }
+  if (el.lightboxPrev) {
+    el.lightboxPrev.addEventListener("click", function () {
+      stepLightbox(-1);
+    });
+  }
+  if (el.lightboxNext) {
+    el.lightboxNext.addEventListener("click", function () {
+      stepLightbox(1);
+    });
+  }
+
   document.addEventListener("keydown", function (e) {
+    if (lightbox.open) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeLightbox();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepLightbox(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepLightbox(1);
+      }
+      return;
+    }
     if (cal.open) {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -2167,10 +2336,78 @@
   });
 
   // 卡片底部的「看更早的一天」/ 正倒序切换
+  var coverHot = null;
+
+  function hideCoverTip() {
+    if (coverHot) {
+      coverHot.classList.remove("is-hot");
+      coverHot = null;
+    }
+    if (!el.coverTip) return;
+    el.coverTip.hidden = true;
+    el.coverTip.classList.remove("is-on");
+    el.coverTip.textContent = "";
+  }
+
+  function placeCoverTip(clientX, clientY) {
+    if (!el.coverTip || el.coverTip.hidden) return;
+    var pad = 12;
+    var tipW = el.coverTip.offsetWidth || 160;
+    var x = clientX;
+    var y = clientY;
+    if (x < tipW / 2 + pad) x = tipW / 2 + pad;
+    if (x > window.innerWidth - tipW / 2 - pad) x = window.innerWidth - tipW / 2 - pad;
+    if (y < 48) y = 48;
+    el.coverTip.style.left = x + "px";
+    el.coverTip.style.top = y + "px";
+  }
+
+  function showCoverTip(seg, clientX, clientY) {
+    if (!el.coverTip || !seg) return;
+    var tip = seg.getAttribute("data-tip") || "";
+    if (!tip) {
+      hideCoverTip();
+      return;
+    }
+    if (coverHot && coverHot !== seg) coverHot.classList.remove("is-hot");
+    coverHot = seg;
+    coverHot.classList.add("is-hot");
+    el.coverTip.hidden = false;
+    el.coverTip.textContent = tip;
+    el.coverTip.classList.add("is-on");
+    placeCoverTip(clientX, clientY);
+  }
+
+  el.dayStage.addEventListener("pointerover", function (e) {
+    var seg = e.target.closest ? e.target.closest(".cover-seg") : null;
+    if (!seg || !el.dayStage.contains(seg)) return;
+    showCoverTip(seg, e.clientX, e.clientY);
+  });
+
+  el.dayStage.addEventListener("pointermove", function (e) {
+    var seg = e.target.closest ? e.target.closest(".cover-seg") : null;
+    if (!seg) return;
+    if (coverHot !== seg) showCoverTip(seg, e.clientX, e.clientY);
+    else placeCoverTip(e.clientX, e.clientY);
+  });
+
+  el.dayStage.addEventListener("pointerout", function (e) {
+    var to = e.relatedTarget;
+    if (to && (to === coverHot || (coverHot && coverHot.contains && coverHot.contains(to)))) return;
+    if (to && to.closest && to.closest(".cover-seg")) return;
+    hideCoverTip();
+  });
+
   el.dayStage.addEventListener("click", function (e) {
     var sortBtn = e.target.closest ? e.target.closest("[data-sort-toggle]") : null;
     if (sortBtn) {
       toggleDayOrder();
+      return;
+    }
+    var photo = e.target.closest ? e.target.closest("[data-lightbox-src]") : null;
+    if (photo) {
+      e.preventDefault();
+      openLightboxFrom(photo);
       return;
     }
     var btn = e.target.closest ? e.target.closest(".day-more") : null;
@@ -2195,16 +2432,8 @@
     });
   }
 
-  // 触摸滑动手势（touchmove 需要非 passive 才能挡住浏览器默认手势）
-  el.timeline.addEventListener("touchstart", onTouchStart, { passive: true });
-  el.timeline.addEventListener("touchmove", onTouchMove, { passive: false });
-  el.timeline.addEventListener("touchend", onTouchEnd, { passive: true });
-  el.timeline.addEventListener("touchcancel", onTouchEnd, { passive: true });
-
-  // 桌面端也可以用鼠标拖
-  el.timeline.addEventListener("mousedown", onMouseDown);
-  window.addEventListener("mousemove", onMouseMove);
-  window.addEventListener("mouseup", onMouseUp);
+  // 手机左右滑不再切天（避免和页面滚动抢手势）；切天用顶栏 ‹ › / Home / 日历
+  // 桌面端仍可用 ← → 键
 
   // 滑动结束后别让那次触摸再触发卡片里的链接/展开
   el.timeline.addEventListener(

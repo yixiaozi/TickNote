@@ -1255,10 +1255,16 @@ recordListEl.addEventListener("focusin", (event) => {
   if (!(target instanceof Element)) return;
   const noteEl = target.closest(".record-note");
   if (!noteEl) return;
+  const copy = noteEl.closest(".record-copy");
   if (hideDetailPromptTimer) {
     clearTimeout(hideDetailPromptTimer);
     hideDetailPromptTimer = null;
   }
+  // 只保留当前标题下的空「添加详细备注」；切到下一条时清掉上一条的提示
+  recordListEl.querySelectorAll(".record-details.empty").forEach((el) => {
+    if (copy && copy.contains(el)) return;
+    el.remove();
+  });
   showAddDetailPrompt(noteEl);
 });
 
@@ -1274,6 +1280,7 @@ recordListEl.addEventListener("focusout", (event) => {
     if (active instanceof Node && copy.contains(active)) return;
     // Keep the prompt if the user is clicking it (mousedown → blur → click).
     if (copy.querySelector(".record-details.empty:hover")) return;
+    // 焦点已落到另一条标题时，由对方的 focusin 负责清理；这里仍清掉本条
     hideAddDetailPrompt(copy);
   }, 180);
 });

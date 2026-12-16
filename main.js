@@ -853,6 +853,12 @@ async function pullRemoteSessions({ full = false } = {}) {
     });
     return { remoteRestart: true };
   }
+
+  // Same-device / overlapping history: recount 「第N轮」 from the newest record.
+  const rebased = rebaseDraftAgainstSessions(adjacent.sessions);
+  if (rebased) {
+    sendToRenderer("countdown:rebase-draft", rebased);
+  }
   return { remoteRestart: false };
 }
 
@@ -1419,26 +1425,20 @@ function makeDeleteTombstone(session, stamp) {
  * Same title + near/overlapping in time → one row.
  * Range = earliest start … latest end (minutes follow that span).
  * Absorbed rows become deleted tombstones so cloud sync can drop them too.
+ *
+ * Group-by-title then linear sweep — O(n log n). The old nested while×scan
+ * was O(n²+) and froze the app with ~10k imported sessions.
  */
 function mergeAdjacentIdenticalSessions(sessions) {
   if (!Array.isArray(sessions) || sessions.length < 2) {
     return { sessions: sessions || [], changed: false };
   }
 
-  const priorTombs = sessions.filter(
-    (s) => s?.id && isDeletedSession(s)
-  );
+  const priorTombs = sessions.filter((s) => s?.id && isDeletedSession(s));
   const live = sessions.filter((s) => s?.id && !isDeletedSession(s));
   if (live.length < 2) {
     return { sessions: sessions || [], changed: false };
   }
-
-  const ordered = [...live].sort((a, b) => {
-    const ra = sessionRangeMs(a);
-    const rb = sessionRangeMs(b);
-    if (ra.start !== rb.start) return ra.start - rb.start;
-    return ra.end - rb.end;
-  });
 
   const byId = new Map(live.map((s) => [s.id, s]));
   const absorbed = new Set();
@@ -1446,70 +1446,95 @@ function mergeAdjacentIdenticalSessions(sessions) {
   let changed = false;
   const stamp = new Date().toISOString();
 
-  for (let i = 0; i < ordered.length; i += 1) {
-    const seed = ordered[i];
-    if (!seed || absorbed.has(seed.id)) continue;
-
-    let cur = {
-      ...seed,
-      note: normalizeNoteTitle(seed.note) || seed.note || t("common.unnamed"),
-      deleted: false,
-    };
-    let { start: curStart, end: curEnd } = sessionRangeMs(cur);
-    const key = noteMergeKey(cur.note);
-    // Blank/unnamed titles do not auto-merge — avoids glueing unrelated stubs.
+  const groups = new Map();
+  for (const seed of live) {
+    const key = noteMergeKey(seed.note);
     if (!key) {
-      kept.push(cur);
+      kept.push({
+        ...seed,
+        note: normalizeNoteTitle(seed.note) || seed.note || t("common.unnamed"),
+        deleted: false,
+      });
       continue;
     }
-    let grew = true;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(seed);
+  }
 
-    while (grew) {
-      grew = false;
-      for (let j = 0; j < ordered.length; j += 1) {
-        const other = ordered[j];
-        if (!other || absorbed.has(other.id) || other.id === cur.id) continue;
-        if (noteMergeKey(other.note) !== key) continue;
+  for (const [, group] of groups) {
+    group.sort((a, b) => {
+      const ra = sessionRangeMs(a);
+      const rb = sessionRangeMs(b);
+      if (ra.start !== rb.start) return ra.start - rb.start;
+      return ra.end - rb.end;
+    });
 
-        const { start: oStart, end: oEnd } = sessionRangeMs(other);
-        if (!rangesOverlapOrTouch(curStart, curEnd, oStart, oEnd)) continue;
+    let cur = null;
+    let curStart = 0;
+    let curEnd = 0;
 
-        const newStart = Math.min(curStart, oStart);
-        const newEnd = Math.max(curEnd, oEnd);
-        const startedAt = new Date(newStart).toISOString();
-        const endedAt = new Date(newEnd).toISOString();
-        const curRounds = Math.max(0, Number(cur.rounds) || 0);
-        const otherRounds = Math.max(0, Number(other.rounds) || 0);
-        const interiorOverlap =
-          Math.min(curEnd, oEnd) > Math.max(curStart, oStart);
-        const noteA = normalizeNoteTitle(cur.note);
-        const noteB = normalizeNoteTitle(other.note);
+    const flush = () => {
+      if (cur) kept.push(cur);
+      cur = null;
+    };
+
+    for (const other of group) {
+      if (!other || absorbed.has(other.id)) continue;
+      const { start: oStart, end: oEnd } = sessionRangeMs(other);
+      if (!cur) {
         cur = {
-          ...cur,
-          note: noteA || noteB || cur.note || other.note || "",
-          details: mergeDetailsPreferPresent(cur.details, other.details),
-          attachments: mergeAttachmentLists(cur.attachments, other.attachments),
-          startedAt,
-          endedAt,
-          minutes: minutesFromRange(startedAt, endedAt, 0),
-          rounds: interiorOverlap
-            ? Math.max(curRounds, otherRounds)
-            : curRounds + otherRounds,
-          device: String(cur.device || other.device || "").trim(),
-          updatedAt: stamp,
+          ...other,
+          note: normalizeNoteTitle(other.note) || other.note || t("common.unnamed"),
           deleted: false,
-          // Either side private → keep private (safer).
-          isPrivate: Boolean(cur.isPrivate || other.isPrivate),
         };
-        absorbed.add(other.id);
-        curStart = newStart;
-        curEnd = newEnd;
-        changed = true;
-        grew = true;
+        curStart = oStart;
+        curEnd = oEnd;
+        continue;
       }
-    }
 
-    kept.push(cur);
+      if (!rangesOverlapOrTouch(curStart, curEnd, oStart, oEnd)) {
+        flush();
+        cur = {
+          ...other,
+          note: normalizeNoteTitle(other.note) || other.note || t("common.unnamed"),
+          deleted: false,
+        };
+        curStart = oStart;
+        curEnd = oEnd;
+        continue;
+      }
+
+      const newStart = Math.min(curStart, oStart);
+      const newEnd = Math.max(curEnd, oEnd);
+      const startedAt = new Date(newStart).toISOString();
+      const endedAt = new Date(newEnd).toISOString();
+      const curRounds = Math.max(0, Number(cur.rounds) || 0);
+      const otherRounds = Math.max(0, Number(other.rounds) || 0);
+      const interiorOverlap = Math.min(curEnd, oEnd) > Math.max(curStart, oStart);
+      const noteA = normalizeNoteTitle(cur.note);
+      const noteB = normalizeNoteTitle(other.note);
+      cur = {
+        ...cur,
+        note: noteA || noteB || cur.note || other.note || "",
+        details: mergeDetailsPreferPresent(cur.details, other.details),
+        attachments: mergeAttachmentLists(cur.attachments, other.attachments),
+        startedAt,
+        endedAt,
+        minutes: minutesFromRange(startedAt, endedAt, 0),
+        rounds: interiorOverlap
+          ? Math.max(curRounds, otherRounds)
+          : curRounds + otherRounds,
+        device: String(cur.device || other.device || "").trim(),
+        updatedAt: stamp,
+        deleted: false,
+        isPrivate: Boolean(cur.isPrivate || other.isPrivate),
+      };
+      absorbed.add(other.id);
+      curStart = newStart;
+      curEnd = newEnd;
+      changed = true;
+    }
+    flush();
   }
 
   kept.sort((a, b) => {
@@ -1528,7 +1553,6 @@ function mergeAdjacentIdenticalSessions(sessions) {
     tombById.set(id, makeDeleteTombstone(raw, stamp));
   }
 
-  // Survivor rows must not stay as tombstones.
   for (const row of kept) {
     tombById.delete(row.id);
   }
@@ -1964,6 +1988,8 @@ function reclaimDanglingShortSession() {
  */
 function prepareDraftForLaunch() {
   reclaimDanglingShortSession();
+  // Local history may already be newer than a stale draft clock.
+  rebaseDraftAgainstSessions();
 
   const draft = loadDraft();
   if (!draft || !draft.startedAt) {
@@ -2006,6 +2032,46 @@ function draftOverlapsSessions(draft, sessions) {
     if (Math.min(d1, s1) > Math.max(d0, s0)) return true;
   }
   return false;
+}
+
+/**
+ * After pull/launch: if history ended after the open draft started, the wall-clock
+ * 「第N轮」is inflated (e.g. 714). Clip draft.startedAt to the latest record end
+ * so rounds recount from the newest timeline edge.
+ * @returns {object|null} updated draft, or null when unchanged / no draft
+ */
+function rebaseDraftAgainstSessions(sessions = loadSessions()) {
+  const draft = loadDraft();
+  if (!draft?.startedAt) return null;
+  const startMs = new Date(draft.startedAt).getTime();
+  if (!Number.isFinite(startMs)) return null;
+  const now = Date.now();
+
+  let latestEnd = 0;
+  for (const session of sessions || []) {
+    if (!session || session.deleted) continue;
+    const { start, end } = sessionRangeMs(session);
+    const s1 = Math.max(start, end);
+    // A completed record that finishes after the draft began supersedes that clock.
+    if (Number.isFinite(s1) && s1 > startMs && s1 <= now + 2000) {
+      if (s1 > latestEnd) latestEnd = s1;
+    }
+  }
+  if (!latestEnd || latestEnd <= startMs) return null;
+
+  const elapsed = Math.max(0, now - latestEnd);
+  const rounds = Math.floor(elapsed / 60_000);
+  const minutes = Math.round((elapsed / 60_000) * 10) / 10;
+  const next = {
+    ...draft,
+    startedAt: new Date(latestEnd).toISOString(),
+    endedAt: new Date(now).toISOString(),
+    updatedAt: new Date(now).toISOString(),
+    rounds,
+    minutes,
+  };
+  saveDraft(next);
+  return next;
 }
 
 function openSettingsWindow() {
@@ -3107,37 +3173,53 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!mainWindow) return;
+    // First launch used to await cloud sync before createWindow — a second
+    // click then hit the single-instance lock with no window → "没反应".
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createWindow();
+      return;
+    }
     mainWindow.show();
     mainWindow.focus();
+    pinMainWindow();
   });
 
   app.whenReady().then(async () => {
     await ensureDataDirectoryConfigured();
     loadSettings();
-    repairSessionDurations();
-    prepareDraftForLaunch();
+    // Local prep only — keep this off the network path so the HUD appears fast.
+    try {
+      repairSessionDurations();
+      prepareDraftForLaunch();
+      rebaseDraftAgainstSessions();
+    } catch (err) {
+      console.error("startup local prep failed", err);
+    }
 
     if (process.platform === "darwin" && app.dock) {
       app.dock.hide();
     }
 
     Menu.setApplicationMenu(null);
-    // Sync before showing the widget when possible, so cloud-newer history
-    // can clear a stale draft before the renderer resumes it.
-    if (accountToken) {
-      try {
-        await syncNow({ quiet: true, fullPull: true });
-      } catch {
-        // Offline / auth errors — continue with local draft rules.
-      }
-    }
+    // Show UI first. Full pull/push of ~10k rows can take a long time; awaiting
+    // it before createWindow made the app look frozen on open.
     createWindow();
     createTray();
     startSyncTimer();
     syncLocalMcpServer().catch((err) => {
       mcpLastError = err?.message || String(err);
     });
+
+    if (accountToken) {
+      syncNow({ quiet: true, fullPull: true })
+        .then(() => {
+          const rebased = rebaseDraftAgainstSessions();
+          if (rebased) sendToRenderer("countdown:rebase-draft", rebased);
+        })
+        .catch(() => {
+          // Offline / auth errors — local draft rules already applied.
+        });
+    }
 
     // Sleep / display changes often drop HWND_TOPMOST on Windows.
     const reassertPins = () => {
