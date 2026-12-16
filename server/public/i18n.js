@@ -12,6 +12,7 @@
       "nav.download": "Download",
       "nav.login": "Log in",
       "nav.register": "Sign up free",
+      "nav.auth": "Log in / Sign up",
       "nav.home": "Home",
       "nav.app": "Dashboard",
       "nav.stats": "Stats",
@@ -465,6 +466,7 @@
       "nav.download": "下载",
       "nav.login": "登录",
       "nav.register": "免费注册",
+      "nav.auth": "登录 / 注册",
       "nav.home": "首页",
       "nav.app": "控制台",
       "nav.stats": "统计",
@@ -988,6 +990,15 @@
     });
   }
 
+  function emitLocaleChange() {
+    applyI18n();
+    global.dispatchEvent(
+      new CustomEvent("ticknote:localechange", {
+        detail: { locale: getLocale() },
+      })
+    );
+  }
+
   function wireLocaleControls(root) {
     const scope =
       root && typeof root.querySelectorAll === "function" ? root : document;
@@ -997,12 +1008,15 @@
       el.value = getLocale();
       el.addEventListener("change", () => {
         setLocale(el.value);
-        applyI18n();
-        global.dispatchEvent(
-          new CustomEvent("ticknote:localechange", {
-            detail: { locale: getLocale() },
-          })
-        );
+        emitLocaleChange();
+      });
+    });
+    scope.querySelectorAll("[data-locale-toggle]").forEach((el) => {
+      if (el.dataset.i18nBound) return;
+      el.dataset.i18nBound = "1";
+      el.addEventListener("click", () => {
+        setLocale(getLocale() === "zh" ? "en" : "zh");
+        emitLocaleChange();
       });
     });
   }
