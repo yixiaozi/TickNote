@@ -57,7 +57,7 @@ git push origin v1.0.0
 发布产物：
 
 - Windows：`TickNote.exe`（便携版）
-- macOS：`TickNote-*-macOS-x64.dmg` / `arm64.dmg`
+- macOS：`TickNote-macOS-arm64.dmg` / `TickNote-macOS-x64.dmg`
 
 > macOS 当前为未公证构建。若系统拦截，可在应用上右键「打开」一次。
 

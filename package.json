@@ -1,6 +1,6 @@
 {
   "name": "ticknote",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "description": "1-minute looping desktop countdown with time notes and stats",
   "main": "main.js",
   "scripts": {
@@ -79,7 +79,7 @@
       ],
       "icon": "assets/icon.png",
       "category": "public.app-category.productivity",
-      "artifactName": "${productName}-${version}-macOS-${arch}.${ext}",
+      "artifactName": "${productName}-macOS-${arch}.${ext}",
       "hardenedRuntime": false,
       "gatekeeperAssess": false
     },

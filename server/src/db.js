@@ -59,5 +59,8 @@ ensureColumn("sessions", "attachments_json", "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn("sessions", "is_private", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("sessions", "tags_json", "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn("users", "tags_catalog_json", "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn("users", "avatar_sha", "TEXT");
+ensureColumn("users", "avatar_mime", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("users", "avatar_link", "TEXT NOT NULL DEFAULT ''");
 
 module.exports = { db, DB_PATH, DATA_DIR };

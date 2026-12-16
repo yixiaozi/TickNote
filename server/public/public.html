@@ -19,7 +19,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/public.css?v=20261216e" />
+    <link rel="stylesheet" href="/public.css?v=20261216f" />
     <script>
       /* 先定主题，避免首屏闪白 */
       (function () {
@@ -54,9 +54,14 @@
 
     <main class="wrap" id="top">
       <section class="hero" id="hero" aria-busy="true">
-        <h1 class="hero-title" id="pageTitle">
-          <span class="skel skel-title" aria-hidden="true"></span>
-        </h1>
+        <div class="hero-heading">
+          <a class="hero-avatar" id="heroAvatar" hidden>
+            <img id="heroAvatarImg" alt="" />
+          </a>
+          <h1 class="hero-title" id="pageTitle">
+            <span class="skel skel-title" aria-hidden="true"></span>
+          </h1>
+        </div>
         <p class="hero-bio" id="bio" hidden></p>
       </section>
 
@@ -197,6 +202,6 @@
       </figure>
     </div>
 
-    <script src="/public.js?v=20261216e"></script>
+    <script src="/public.js?v=20261216f"></script>
   </body>
 </html>

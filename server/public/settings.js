@@ -19,6 +19,13 @@ const revokeMcpBtn = document.getElementById("revokeMcpBtn");
 const copyMcpBtn = document.getElementById("copyMcpBtn");
 const tabButtons = [...document.querySelectorAll(".settings-tab[data-tab]")];
 const tabPanels = [...document.querySelectorAll(".settings-panel[data-panel]")];
+const avatarPreview = document.getElementById("avatarPreview");
+const avatarInitial = document.getElementById("avatarInitial");
+const avatarImage = document.getElementById("avatarImage");
+const avatarInput = document.getElementById("avatarInput");
+const avatarClearBtn = document.getElementById("avatarClearBtn");
+const avatarStatus = document.getElementById("avatarStatus");
+const avatarLinkEl = document.getElementById("avatarLink");
 
 wireLogout(logoutBtn);
 
@@ -176,6 +183,72 @@ function tabFromHash() {
   return VALID_TABS.has(raw) ? raw : "profile";
 }
 
+let avatarObjectUrl = "";
+
+function revokeAvatarObjectUrl() {
+  if (avatarObjectUrl) {
+    URL.revokeObjectURL(avatarObjectUrl);
+    avatarObjectUrl = "";
+  }
+}
+
+async function fillAvatar(user) {
+  const name = user.displayName || user.username || "";
+  const initial = String(name).trim().slice(0, 1).toUpperCase() || "?";
+  if (avatarInitial) avatarInitial.textContent = initial;
+  if (!avatarImage || !avatarPreview) return;
+  revokeAvatarObjectUrl();
+  if (user.hasAvatar || user.avatarUrl) {
+    try {
+      const token = getToken();
+      const res = await fetch(`/api/settings/avatar?t=${Date.now()}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("avatar_missing");
+      const blob = await res.blob();
+      avatarObjectUrl = URL.createObjectURL(blob);
+      avatarImage.src = avatarObjectUrl;
+      avatarImage.hidden = false;
+      if (avatarInitial) avatarInitial.hidden = true;
+      avatarPreview.classList.add("has-image");
+      if (avatarClearBtn) avatarClearBtn.hidden = false;
+      return;
+    } catch {
+      /* fall through to initial */
+    }
+  }
+  avatarImage.removeAttribute("src");
+  avatarImage.hidden = true;
+  if (avatarInitial) avatarInitial.hidden = false;
+  avatarPreview.classList.remove("has-image");
+  if (avatarClearBtn) avatarClearBtn.hidden = !(user.hasAvatar || user.avatarUrl);
+}
+
+async function uploadAvatarFile(file) {
+  const locale = getLocale();
+  const headers = {
+    "X-TickNote-Locale": locale,
+    "Accept-Language": locale === "zh" ? "zh-CN,zh;q=0.9,en;q=0.8" : "en",
+    "Content-Type": file.type || "application/octet-stream",
+    "X-File-Name": encodeURIComponent(file.name || "avatar"),
+    "X-File-Mime": file.type || "image/png",
+  };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch("/api/settings/avatar", {
+    method: "POST",
+    headers,
+    body: file,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      data.error || t("api.request_failed", { status: res.status })
+    );
+  }
+  return data.user;
+}
+
 function fillForm(user) {
   lastUser = user;
   usernameEl.value = user.username || "";
@@ -190,6 +263,8 @@ function fillForm(user) {
     const words = Array.isArray(user.sensitiveWords) ? user.sensitiveWords : [];
     sensitiveWordsEl.value = words.join("\n");
   }
+  void fillAvatar(user);
+  if (avatarLinkEl) avatarLinkEl.value = user.avatarLink || "";
   const url = `${location.origin}${user.publicUrl}`;
   publicUrlEl.href = user.publicUrl;
   publicUrlEl.textContent = url;
@@ -282,6 +357,37 @@ tagsManagerList?.addEventListener("click", async (event) => {
   }
 });
 
+avatarInput?.addEventListener("change", async () => {
+  const file = avatarInput.files && avatarInput.files[0];
+  avatarInput.value = "";
+  if (!file) return;
+  if (avatarStatus) avatarStatus.textContent = "";
+  try {
+    const user = await uploadAvatarFile(file);
+    fillForm(user);
+    if (avatarStatus) avatarStatus.textContent = t("settings.avatar_updated");
+    if (typeof syncAuthChrome === "function") {
+      await syncAuthChrome({ me: user });
+    }
+  } catch (err) {
+    if (avatarStatus) avatarStatus.textContent = err.message || String(err);
+  }
+});
+
+avatarClearBtn?.addEventListener("click", async () => {
+  if (avatarStatus) avatarStatus.textContent = "";
+  try {
+    const data = await api("/api/settings/avatar", { method: "DELETE" });
+    fillForm(data.user || data);
+    if (avatarStatus) avatarStatus.textContent = t("settings.avatar_removed");
+    if (typeof syncAuthChrome === "function") {
+      await syncAuthChrome({ me: data.user || data });
+    }
+  } catch (err) {
+    if (avatarStatus) avatarStatus.textContent = err.message || String(err);
+  }
+});
+
 for (const btn of tabButtons) {
   btn.addEventListener("click", () => activateTab(btn.dataset.tab));
 }
@@ -302,6 +408,7 @@ form.addEventListener("submit", async (event) => {
         bio: bioEl.value.trim(),
         isPublic: isPublicEl.checked,
         publicTitle: publicTitleEl.value.trim(),
+        avatarLink: avatarLinkEl ? avatarLinkEl.value.trim() : "",
         showPublicDevices: showPublicDevicesEl
           ? showPublicDevicesEl.checked
           : true,

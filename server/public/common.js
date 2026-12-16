@@ -378,7 +378,7 @@ async function fetchMeQuiet() {
   }
 }
 
-function fillUserChip(el, me) {
+async function fillUserChip(el, me) {
   if (!el || !me) return;
   const name = me.displayName || me.username || "";
   const initial = String(name).trim().slice(0, 1).toUpperCase() || "?";
@@ -394,6 +394,21 @@ function fillUserChip(el, me) {
     "aria-label",
     t("attachments.user_settings_aria", { name })
   );
+  if (!(me.hasAvatar || me.avatarUrl)) return;
+  try {
+    const token = getToken();
+    const res = await fetch(`/api/settings/avatar?t=${Date.now()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const slot = el.querySelector(".user-chip-avatar");
+    if (!slot) return;
+    slot.innerHTML = `<img class="user-chip-avatar-img" src="${url}" alt="" />`;
+  } catch {
+    /* keep initial */
+  }
 }
 
 /**

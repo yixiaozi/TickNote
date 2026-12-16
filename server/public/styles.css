@@ -1905,6 +1905,67 @@ body.app-shell .public-hero {
   gap: 14px;
 }
 
+.download-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.power-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.power-card {
+  padding: 22px 20px 18px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--line-soft);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 12px;
+}
+
+.power-card-accent {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line-soft));
+  background:
+    linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--accent-soft) 70%, var(--card)) 0%,
+      var(--card) 55%
+    );
+}
+
+.power-card h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.power-card p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+.power-code {
+  display: block;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--line);
+  background: var(--bg-soft);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.door-grid-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .download-card {
   padding: 18px 18px 16px;
   border-radius: 14px;
@@ -1931,6 +1992,14 @@ body.app-shell .public-hero {
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 4px;
+}
+
+@media (max-width: 980px) {
+  .download-grid-3,
+  .door-grid-5,
+  .power-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 720px) {
@@ -1998,6 +2067,70 @@ button.settings-tab.is-active {
 
 .settings-panel h2 {
   margin: 0 0 4px;
+}
+
+.avatar-editor {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 4px 0 8px;
+}
+
+.avatar-preview {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line-soft);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.avatar-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.avatar-editor-actions {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.avatar-editor-actions strong {
+  font-size: 14px;
+}
+
+.avatar-editor-actions .hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.avatar-editor-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.avatar-upload-btn {
+  cursor: pointer;
+  margin: 0;
+}
+
+#avatarStatus {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 12.5px;
 }
 
 /* Collapsible stats */
@@ -2449,10 +2582,18 @@ button.settings-tab.is-active {
   border-radius: 50%;
   display: grid;
   place-items: center;
+  overflow: hidden;
   background: var(--accent-soft);
   color: var(--accent-ink);
   font-size: 13px;
   font-weight: 700;
+}
+
+.user-chip-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .user-chip-meta {

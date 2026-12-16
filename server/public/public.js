@@ -604,6 +604,8 @@
     hero: document.getElementById("hero"),
     title: document.getElementById("pageTitle"),
     bio: document.getElementById("bio"),
+    heroAvatar: document.getElementById("heroAvatar"),
+    heroAvatarImg: document.getElementById("heroAvatarImg"),
     heroNote: document.getElementById("heroNote"),
     statsToggle: document.getElementById("statsToggle"),
     statsToggleLabel: document.getElementById("statsToggleLabel"),
@@ -740,6 +742,30 @@
     if (el.brandText) el.brandText.textContent = (p.publicTitle || "").trim() || L().brand;
 
     el.title.textContent = title;
+    if (el.heroAvatar && el.heroAvatarImg) {
+      if (p.avatarUrl) {
+        el.heroAvatar.hidden = false;
+        el.heroAvatarImg.src = p.avatarUrl;
+        el.heroAvatarImg.alt = p.displayName || p.username || "";
+        var link = String(p.avatarLink || "").trim();
+        if (link) {
+          el.heroAvatar.setAttribute("href", link);
+          el.heroAvatar.setAttribute("target", "_blank");
+          el.heroAvatar.setAttribute("rel", "noopener noreferrer");
+        } else {
+          el.heroAvatar.removeAttribute("href");
+          el.heroAvatar.removeAttribute("target");
+          el.heroAvatar.removeAttribute("rel");
+        }
+      } else {
+        el.heroAvatar.hidden = true;
+        el.heroAvatarImg.removeAttribute("src");
+        el.heroAvatarImg.alt = "";
+        el.heroAvatar.removeAttribute("href");
+        el.heroAvatar.removeAttribute("target");
+        el.heroAvatar.removeAttribute("rel");
+      }
+    }
     if (el.bio) {
       if (bio) {
         el.bio.hidden = false;
@@ -1724,6 +1750,7 @@
 
   function renderStatus() {
     el.hero.setAttribute("aria-busy", "false");
+    if (el.heroAvatar) el.heroAvatar.hidden = true;
     if (state.status === "notfound") {
       document.title = L().notFoundTitle + " · TickNote";
       el.title.textContent = L().notFoundTitle;

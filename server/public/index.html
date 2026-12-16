@@ -30,7 +30,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=20261216auth" />
+    <link rel="stylesheet" href="/styles.css?v=20261216g" />
   </head>
   <body class="studio">
     <header class="site-header">
@@ -98,14 +98,11 @@
           TickNote sits in a corner of the desk and loops a quiet 60-second countdown. Each round becomes a line on your timeline — synced across computers, reviewed on the web, and shared only when you decide.
         </p>
         <div class="hero-actions">
-          <a
-            class="btn primary"
-            href="https://github.com/yixiaozi/TickNote/releases/latest/download/TickNote.exe"
-            data-i18n="landing.cta_download"
-            >Download for Windows</a
+          <a class="btn primary" href="#download" data-i18n="landing.cta_download"
+            >Download for Windows &amp; Mac</a
           >
           <a class="btn soft" href="/login#register" data-i18n="landing.cta_start">Get started</a>
-          <a class="btn ghost" href="/guide" data-i18n="landing.guide_cta">Open the guide</a>
+          <a class="btn ghost" href="#power" data-i18n="landing.cta_power">MCP &amp; public URL</a>
         </div>
         <div class="hero-meta">
           <div>
@@ -181,6 +178,52 @@
       <div class="hour-labels" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>23</span></div>
     </section>
 
+    <section class="section" id="power">
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="landing.power_title">Two URLs that unlock the rest</h2>
+          <p class="sub" data-i18n="landing.power_sub">
+            A shareable public page, and an MCP endpoint any AI client can call — same account, same timeline.
+          </p>
+        </div>
+      </div>
+      <div class="power-grid">
+        <article class="power-card">
+          <span class="tag" data-i18n="landing.tag_public">Public</span>
+          <h3 data-i18n="landing.power_url_title">One public URL</h3>
+          <p data-i18n-html="landing.power_url_body">
+            Turn sharing on in Settings. Your page is always
+            <code>/username/public</code> — ready to bookmark, embed, or send.
+          </p>
+          <code class="power-code">https://timeline.wangyang.wiki/&lt;you&gt;/public</code>
+          <div class="download-actions">
+            <a class="btn soft" href="/settings#public" data-i18n="landing.public_cta">Open public settings</a>
+            <a class="btn ghost" href="#public" data-i18n="landing.power_url_examples">See examples</a>
+          </div>
+        </article>
+        <article class="power-card power-card-accent">
+          <span class="tag" data-i18n="landing.tag_mcp">MCP</span>
+          <h3 data-i18n="landing.power_mcp_title">MCP for your AI</h3>
+          <p data-i18n-html="landing.power_mcp_body">
+            Mint a token once. Point Cursor (or any MCP client) at
+            <code>/mcp</code> and let the model query your stats and notes.
+          </p>
+          <code class="power-code">https://timeline.wangyang.wiki/mcp</code>
+          <div class="download-actions">
+            <button
+              type="button"
+              class="btn primary"
+              data-copy="https://timeline.wangyang.wiki/mcp"
+              data-i18n="landing.copy_mcp"
+            >
+              Copy MCP URL
+            </button>
+            <a class="btn ghost" href="/guide#mcp" data-i18n="landing.power_mcp_guide">MCP setup snippet</a>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <section class="section" id="features">
       <div class="section-head">
         <div>
@@ -205,9 +248,9 @@
           <p data-i18n="landing.f3_body">Work PC and laptop each keep notes; sign in once and they pull then push, merging by update time.</p>
         </article>
         <article class="feature">
-          <span class="tag" data-i18n="landing.tag_public">Public</span>
-          <h3 data-i18n="landing.f4_title">Optional public page</h3>
-          <p data-i18n-html="landing.f4_body">When enabled, visit <code>/username/public</code> to see the stats and recent sessions you choose to share.</p>
+          <span class="tag" data-i18n="landing.tag_web">Web</span>
+          <h3 data-i18n="landing.f6_title">Dashboard &amp; settings</h3>
+          <p data-i18n="landing.f6_body">On the web: streak, a twenty-week rhythm map, search, edit, attachments, and CSV or JSON export.</p>
         </article>
         <article class="feature">
           <span class="tag" data-i18n="landing.tag_portable">Portable</span>
@@ -215,14 +258,9 @@
           <p data-i18n="landing.f5_body">Pick a data directory on first launch, or use a portable install to carry settings between machines.</p>
         </article>
         <article class="feature">
-          <span class="tag" data-i18n="landing.tag_web">Web</span>
-          <h3 data-i18n="landing.f6_title">Dashboard &amp; settings</h3>
-          <p data-i18n="landing.f6_body">On the web: streak, a twenty-week rhythm map, search, edit, attachments, and CSV or JSON export.</p>
-        </article>
-        <article class="feature feature-wide">
-          <span class="tag" data-i18n="landing.tag_mcp">MCP</span>
-          <h3 data-i18n="landing.f7_title">Timeline API for AI</h3>
-          <p data-i18n-html="landing.f7_body">Create a token in Settings, then connect <code>/mcp</code> to Cursor and similar clients to query stats and notes.</p>
+          <span class="tag" data-i18n="landing.tag_public">Public</span>
+          <h3 data-i18n="landing.f4_title">Optional public page</h3>
+          <p data-i18n-html="landing.f4_body">When enabled, visit <code>/username/public</code> to see the stats and recent sessions you choose to share.</p>
         </article>
       </div>
     </section>
@@ -234,7 +272,7 @@
           <p class="sub" data-i18n="landing.platforms_sub">Record on the desktop. Read, edit, and export on the web.</p>
         </div>
       </div>
-      <div class="door-grid">
+      <div class="door-grid door-grid-5">
         <article class="door">
           <span class="door-index">01</span>
           <h3 data-i18n="landing.p_win_title">Windows, portable</h3>
@@ -242,16 +280,21 @@
         </article>
         <article class="door">
           <span class="door-index">02</span>
+          <h3 data-i18n="landing.p_mac_title">macOS, Apple Silicon &amp; Intel</h3>
+          <p data-i18n="landing.p_mac_body">DMG builds for arm64 and x64. Unsigned for now — right-click Open the first time if Gatekeeper blocks it.</p>
+        </article>
+        <article class="door">
+          <span class="door-index">03</span>
           <h3 data-i18n="landing.p_web_title">Web dashboard</h3>
           <p data-i18n="landing.p_web_body">Any browser, including your phone. Search the timeline, edit a block, and see the shape of the week.</p>
         </article>
         <article class="door">
-          <span class="door-index">03</span>
+          <span class="door-index">04</span>
           <h3 data-i18n="landing.p_share_title">Public, if you ask</h3>
           <p data-i18n="landing.p_share_body">Off by default. Turn it on in Settings and the address is /your-name/public. A single session can stay private.</p>
         </article>
         <article class="door">
-          <span class="door-index">04</span>
+          <span class="door-index">05</span>
           <h3 data-i18n="landing.p_mcp_title">An API for your AI</h3>
           <p data-i18n="landing.p_mcp_body">Settings can mint a token. Point Cursor or a similar client at /mcp when you want a model to read your timeline.</p>
         </article>
@@ -263,11 +306,11 @@
         <div>
           <h2 data-i18n="landing.download_title">Download TickNote</h2>
           <p class="sub" data-i18n="landing.download_sub">
-            Portable Windows app — no installer. Sync with this website after you sign in.
+            Windows portable and macOS DMG. Sync with this website after you sign in.
           </p>
         </div>
       </div>
-      <div class="download-grid">
+      <div class="download-grid download-grid-3">
         <article class="download-card">
           <span class="tag" data-i18n="landing.tag_windows">Windows</span>
           <h3 data-i18n="landing.download_win_title">TickNote.exe</h3>
@@ -288,6 +331,27 @@
               rel="noopener"
               data-i18n="landing.download_releases"
               >All releases</a
+            >
+          </div>
+        </article>
+        <article class="download-card">
+          <span class="tag" data-i18n="landing.tag_mac">macOS</span>
+          <h3 data-i18n="landing.download_mac_title">TickNote for Mac</h3>
+          <p data-i18n="landing.download_mac_body">
+            DMG for Apple Silicon and Intel. Prefer arm64 on M1/M2/M3/M4 Macs.
+          </p>
+          <div class="download-actions">
+            <a
+              class="btn primary"
+              href="https://github.com/yixiaozi/TickNote/releases/latest/download/TickNote-macOS-arm64.dmg"
+              data-i18n="landing.download_mac_arm_btn"
+              >Download Apple Silicon</a
+            >
+            <a
+              class="btn soft"
+              href="https://github.com/yixiaozi/TickNote/releases/latest/download/TickNote-macOS-x64.dmg"
+              data-i18n="landing.download_mac_intel_btn"
+              >Download Intel</a
             >
           </div>
         </article>
@@ -398,10 +462,10 @@
       </div>
     </footer>
 
-    <script src="/i18n.js?v=20261216auth"></script>
-    <script src="/common.js?v=20261216auth"></script>
-    <script src="/studio.js?v=20261216real"></script>
-    <script src="/landing.js?v=20261216auth"></script>
+    <script src="/i18n.js?v=20261216g"></script>
+    <script src="/common.js?v=20261216g"></script>
+    <script src="/studio.js?v=20261216g"></script>
+    <script src="/landing.js?v=20261216g"></script>
     <script src="/theme.js?v=20261215s"></script>
   </body>
 </html>

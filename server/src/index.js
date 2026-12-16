@@ -18,6 +18,14 @@ const {
 } = require("../public/tag-utils");
 
 const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+const AVATAR_MIME_OK = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
 const DETAILS_MAX_CHARS = 50_000;
 const ATTACHMENTS_ROOT = path.join(DATA_DIR, "attachments");
 fs.mkdirSync(ATTACHMENTS_ROOT, { recursive: true });
@@ -46,6 +54,7 @@ const API_ERRORS = {
     attachment_too_large: "Attachment must be 10MB or smaller",
     attachment_missing: "Attachment not found",
     attachment_invalid: "Invalid attachment",
+    avatar_invalid: "Avatar must be a JPEG, PNG, WebP, or GIF under 2MB",
     server_error: "Server error",
     invalid_time: "Invalid time value",
     invalid_range: "End time must be after start time",
@@ -64,6 +73,7 @@ const API_ERRORS = {
     attachment_too_large: "附件不能超过 10MB",
     attachment_missing: "附件不存在",
     attachment_invalid: "附件无效",
+    avatar_invalid: "头像需为 JPEG/PNG/WebP/GIF，且不超过 2MB",
     server_error: "服务器错误",
     invalid_time: "时间格式无效",
     invalid_range: "结束时间必须晚于开始时间",
@@ -170,7 +180,21 @@ function userOwnerFields(row) {
   };
 }
 
+function sanitizeAvatarLink(raw) {
+  const s = String(raw || "").trim().slice(0, 500);
+  if (!s) return "";
+  if (s.startsWith("/") && !s.startsWith("//")) return s;
+  try {
+    const u = new URL(s);
+    if (u.protocol === "http:" || u.protocol === "https:") return u.toString();
+  } catch {
+    /* ignore */
+  }
+  return "";
+}
+
 function userPublicFields(row) {
+  const hasAvatar = Boolean(row.avatar_sha);
   return {
     id: row.id,
     username: row.username,
@@ -185,23 +209,28 @@ function userPublicFields(row) {
     hasMcpToken: Boolean(row.mcp_token),
     mcpUrl: "/mcp",
     isAdmin: isAdminUser(row),
+    hasAvatar,
+    avatarUrl: hasAvatar
+      ? `/api/avatars/${encodeURIComponent(row.username)}`
+      : null,
+    avatarLink: sanitizeAvatarLink(row.avatar_link),
   };
 }
 
+const USER_SELECT_PUBLIC =
+  `id, username, display_name, bio, is_public, public_title, created_at, mcp_token, sensitive_words, show_public_devices, tags_catalog_json, avatar_sha, avatar_mime, avatar_link`;
+const USER_SELECT_AUTH = `${USER_SELECT_PUBLIC}, password_hash`;
+
 function getUserById(id) {
   return db
-    .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at, mcp_token, sensitive_words, show_public_devices, tags_catalog_json
-       FROM users WHERE id = ?`
-    )
+    .prepare(`SELECT ${USER_SELECT_PUBLIC} FROM users WHERE id = ?`)
     .get(id);
 }
 
 function getUserByUsername(username) {
   return db
     .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at, password_hash, mcp_token, sensitive_words, show_public_devices, tags_catalog_json
-       FROM users WHERE username = ? COLLATE NOCASE`
+      `SELECT ${USER_SELECT_AUTH} FROM users WHERE username = ? COLLATE NOCASE`
     )
     .get(username);
 }
@@ -209,10 +238,7 @@ function getUserByUsername(username) {
 function getUserByMcpToken(token) {
   if (!token) return null;
   return db
-    .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at, mcp_token, sensitive_words, show_public_devices, tags_catalog_json
-       FROM users WHERE mcp_token = ?`
-    )
+    .prepare(`SELECT ${USER_SELECT_PUBLIC} FROM users WHERE mcp_token = ?`)
     .get(token);
 }
 
@@ -273,6 +299,10 @@ function applyUserSettings(userId, body = {}) {
   const publicTitle = String(body.publicTitle ?? current.public_title ?? "")
     .trim()
     .slice(0, 80);
+  const avatarLink =
+    body.avatarLink !== undefined
+      ? sanitizeAvatarLink(body.avatarLink)
+      : sanitizeAvatarLink(current.avatar_link);
   const isPublic =
     typeof body.isPublic === "boolean"
       ? body.isPublic
@@ -297,7 +327,7 @@ function applyUserSettings(userId, body = {}) {
           : 0;
   db.prepare(
     `UPDATE users
-     SET display_name = ?, bio = ?, public_title = ?, is_public = ?, sensitive_words = ?, show_public_devices = ?
+     SET display_name = ?, bio = ?, public_title = ?, is_public = ?, sensitive_words = ?, show_public_devices = ?, avatar_link = ?
      WHERE id = ?`
   ).run(
     displayName || current.username,
@@ -306,6 +336,7 @@ function applyUserSettings(userId, body = {}) {
     isPublic,
     JSON.stringify(sensitiveWords),
     showPublicDevices,
+    avatarLink,
     userId
   );
   return getUserById(userId);
@@ -884,6 +915,103 @@ app.get("/api/me", authRequired, (req, res) => {
 
 app.get("/api/settings", authRequired, (req, res) => {
   res.json(userOwnerFields(getUserById(req.user.id) || req.user));
+});
+
+app.post("/api/settings/avatar", authRequired, async (req, res) => {
+  try {
+    const contentType = String(req.headers["content-type"] || "");
+    let file;
+    if (contentType.includes("multipart/form-data")) {
+      file = await parseMultipartFile(req);
+    } else {
+      const buffer = await readRequestBuffer(req);
+      file = {
+        buffer,
+        name: decodeURIComponent(String(req.headers["x-file-name"] || "avatar")),
+        mime: String(req.headers["x-file-mime"] || contentType || "image/png"),
+      };
+    }
+    const mime = String(file.mime || "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+    if (!AVATAR_MIME_OK.has(mime) || !Buffer.isBuffer(file.buffer)) {
+      return res.status(400).json(apiError(req, "avatar_invalid"));
+    }
+    if (file.buffer.length <= 0 || file.buffer.length > AVATAR_MAX_BYTES) {
+      return res.status(400).json(apiError(req, "avatar_invalid"));
+    }
+    const meta = saveAttachmentBuffer(req.user.id, file.buffer, {
+      name: file.name || "avatar",
+      mime,
+    });
+    db.prepare(`UPDATE users SET avatar_sha = ?, avatar_mime = ? WHERE id = ?`).run(
+      meta.sha256,
+      mime,
+      req.user.id
+    );
+    res.json({
+      ok: true,
+      user: userOwnerFields(getUserById(req.user.id)),
+    });
+  } catch (err) {
+    const key =
+      err && (err.code === "attachment_too_large" || err.code === "attachment_invalid")
+        ? err.code === "attachment_too_large"
+          ? "attachment_too_large"
+          : "avatar_invalid"
+        : "server_error";
+    res.status(key === "server_error" ? 500 : 400).json(apiError(req, key));
+  }
+});
+
+app.delete("/api/settings/avatar", authRequired, (req, res) => {
+  db.prepare(`UPDATE users SET avatar_sha = NULL, avatar_mime = '' WHERE id = ?`).run(
+    req.user.id
+  );
+  res.json({ ok: true, user: userOwnerFields(getUserById(req.user.id)) });
+});
+
+app.get("/api/settings/avatar", authRequired, (req, res) => {
+  const user = getUserById(req.user.id) || req.user;
+  if (!user || !user.avatar_sha) {
+    return res.status(404).json(apiError(req, "attachment_missing"));
+  }
+  const filePath = userAttachmentPath(user.id, user.avatar_sha);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json(apiError(req, "attachment_missing"));
+  }
+  res.setHeader("Content-Type", user.avatar_mime || "image/jpeg");
+  res.setHeader("Cache-Control", "private, max-age=60");
+  fs.createReadStream(filePath).pipe(res);
+});
+
+app.get("/api/avatars/:username", (req, res) => {
+  const user = getUserByUsername(String(req.params.username || "").trim());
+  if (!user || !user.avatar_sha) {
+    return res.status(404).json(apiError(req, "attachment_missing"));
+  }
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const authed = token
+    ? getUserFromAuthJwt(token) || getUserByMcpToken(token)
+    : null;
+  const allowed =
+    Boolean(user.is_public) ||
+    (authed && (authed.id === user.id || isAdminUser(authed)));
+  if (!allowed) {
+    return res.status(404).json(apiError(req, "public_not_found"));
+  }
+  const filePath = userAttachmentPath(user.id, user.avatar_sha);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json(apiError(req, "attachment_missing"));
+  }
+  res.setHeader(
+    "Content-Type",
+    user.avatar_mime || "image/jpeg"
+  );
+  res.setHeader("Cache-Control", "public, max-age=86400");
+  fs.createReadStream(filePath).pipe(res);
 });
 
 app.put("/api/settings", authRequired, (req, res) => {
@@ -1486,9 +1614,7 @@ app.get("/api/admin/overview", adminRequired, (_req, res) => {
 app.get("/api/admin/users", adminRequired, (_req, res) => {
   const rows = db
     .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at,
-              mcp_token, sensitive_words, show_public_devices, tags_catalog_json,
-              password_hash
+      `SELECT ${USER_SELECT_AUTH}
        FROM users
        ORDER BY username COLLATE NOCASE ASC`
     )
@@ -1499,12 +1625,7 @@ app.get("/api/admin/users", adminRequired, (_req, res) => {
 app.get("/api/admin/users/:id", adminRequired, (req, res) => {
   const id = Number(req.params.id);
   const row = db
-    .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at,
-              mcp_token, sensitive_words, show_public_devices, tags_catalog_json,
-              password_hash
-       FROM users WHERE id = ?`
-    )
+    .prepare(`SELECT ${USER_SELECT_AUTH} FROM users WHERE id = ?`)
     .get(id);
   if (!row) return res.status(404).json(apiError(req, "user_not_found"));
   const sessions = db
@@ -1529,12 +1650,7 @@ app.get("/api/admin/users/:id", adminRequired, (req, res) => {
 app.patch("/api/admin/users/:id", adminRequired, (req, res) => {
   const id = Number(req.params.id);
   const full = db
-    .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at,
-              mcp_token, sensitive_words, show_public_devices, tags_catalog_json,
-              password_hash
-       FROM users WHERE id = ?`
-    )
+    .prepare(`SELECT ${USER_SELECT_AUTH} FROM users WHERE id = ?`)
     .get(id);
   if (!full) return res.status(404).json(apiError(req, "user_not_found"));
 
@@ -1618,12 +1734,7 @@ app.patch("/api/admin/users/:id", adminRequired, (req, res) => {
   );
 
   const updated = db
-    .prepare(
-      `SELECT id, username, display_name, bio, is_public, public_title, created_at,
-              mcp_token, sensitive_words, show_public_devices, tags_catalog_json,
-              password_hash
-       FROM users WHERE id = ?`
-    )
+    .prepare(`SELECT ${USER_SELECT_AUTH} FROM users WHERE id = ?`)
     .get(id);
   res.json({
     ok: true,
@@ -1684,7 +1795,8 @@ app.get("/:username/public", (req, res, next) => {
       "stats",
       "settings",
       "attachments",
-      "admin",
+      // 注意：不要把 "admin" 放进保留名——否则 /admin/public 会落到首页。
+      // /admin 管理页由上方精确路由优先匹配。
       "login",
       "guide",
       "mcp",

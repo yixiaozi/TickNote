@@ -83,20 +83,39 @@
       "landing.og_title": "TickNote Timeline — Keep the minute",
       "landing.og_desc":
         "A quiet desktop countdown, a web timeline, and an optional public page. Sync on your terms.",
-      "landing.cta_download": "Download for Windows",
+      "landing.cta_download": "Download for Windows & Mac",
       "landing.cta_start": "Get started",
       "landing.cta_app": "Open dashboard",
       "landing.cta_features": "See features",
+      "landing.cta_power": "MCP & public URL",
       "landing.download_title": "Download TickNote",
       "landing.download_sub":
-        "Portable Windows app — no installer. Sync with this website after you sign in.",
+        "Windows portable and macOS DMG. Sync with this website after you sign in.",
       "landing.tag_windows": "Windows",
+      "landing.tag_mac": "macOS",
       "landing.tag_source": "Open source",
       "landing.download_win_title": "TickNote.exe",
       "landing.download_win_body":
         "Latest portable build for Windows x64. Run it directly; pick a data folder on first launch.",
       "landing.download_win_btn": "Download TickNote.exe",
+      "landing.download_mac_title": "TickNote for Mac",
+      "landing.download_mac_body":
+        "DMG for Apple Silicon and Intel. Prefer arm64 on M1/M2/M3/M4 Macs.",
+      "landing.download_mac_arm_btn": "Download Apple Silicon",
+      "landing.download_mac_intel_btn": "Download Intel",
       "landing.download_releases": "All releases",
+      "landing.power_title": "Two URLs that unlock the rest",
+      "landing.power_sub":
+        "A shareable public page, and an MCP endpoint any AI client can call — same account, same timeline.",
+      "landing.power_url_title": "One public URL",
+      "landing.power_url_body":
+        "Turn sharing on in Settings. Your page is always <code>/username/public</code> — ready to bookmark, embed, or send.",
+      "landing.power_url_examples": "See examples",
+      "landing.power_mcp_title": "MCP for your AI",
+      "landing.power_mcp_body":
+        "Mint a token once. Point Cursor (or any MCP client) at <code>/mcp</code> and let the model query your stats and notes.",
+      "landing.power_mcp_guide": "MCP setup snippet",
+      "landing.copy_mcp": "Copy MCP URL",
       "landing.download_src_title": "GitHub",
       "landing.download_src_body":
         "Source code, issues, and release notes live on GitHub.",
@@ -177,6 +196,9 @@
       "landing.p_win_title": "Windows, portable",
       "landing.p_win_body":
         "TickNote.exe runs without an installer. On first launch, choose the folder that holds your notes.",
+      "landing.p_mac_title": "macOS, Apple Silicon & Intel",
+      "landing.p_mac_body":
+        "DMG builds for arm64 and x64. Unsigned for now — right-click Open the first time if Gatekeeper blocks it.",
       "landing.p_web_title": "Web dashboard",
       "landing.p_web_body":
         "Any browser, including your phone. Search the timeline, edit a block, and see the shape of the week.",
@@ -196,7 +218,7 @@
       "landing.faq_sub": "Short answers. The guide has the rest.",
       "landing.faq_q1": "Does it need an installer?",
       "landing.faq_a1":
-        "No. Download TickNote.exe and run it. The first launch asks where to keep your data.",
+        "No. On Windows download TickNote.exe and run it. On Mac open the DMG and drag TickNote to Applications (right-click Open once if blocked). First launch asks where to keep your data.",
       "landing.faq_q2": "Where do the notes live?",
       "landing.faq_a2":
         "In the folder you choose. After you sign in, this website merges devices by update time. The desktop copy remains yours.",
@@ -428,6 +450,18 @@
       "settings.username": "Username",
       "settings.display_name": "Display name",
       "settings.display_name_ph": "e.g. Alex",
+      "settings.avatar": "Avatar",
+      "settings.avatar_hint":
+        "JPEG / PNG / WebP / GIF, up to 2MB. Shown on your public page.",
+      "settings.avatar_upload": "Upload",
+      "settings.avatar_clear": "Remove",
+      "settings.avatar_updated": "Avatar updated",
+      "settings.avatar_removed": "Avatar removed",
+      "settings.avatar_link": "Avatar link",
+      "settings.avatar_link_ph": "https://…",
+      "settings.avatar_link_hint":
+        "Optional. When set, clicking the avatar on your public page opens this URL.",
+      "api.avatar_invalid": "Avatar must be a JPEG, PNG, WebP, or GIF under 2MB",
       "settings.bio": "Public subtitle",
       "settings.bio_ph":
         "Shown under your public page title. Leave empty to hide.",
@@ -591,20 +625,39 @@
       "landing.og_title": "TickNote Timeline — 留住这一分钟",
       "landing.og_desc":
         "安静的桌面倒计时、网站上的时间线，以及一张可选的公开页。同步与否，你说了算。",
-      "landing.cta_download": "下载 Windows 版",
+      "landing.cta_download": "下载 Windows / Mac 版",
       "landing.cta_start": "开始使用",
       "landing.cta_app": "打开控制台",
       "landing.cta_features": "了解功能",
+      "landing.cta_power": "MCP 与公开页",
       "landing.download_title": "下载 TickNote",
       "landing.download_sub":
-        "Windows 便携版，免安装。注册登录后即可与本站同步。",
+        "Windows 便携版与 macOS DMG。注册登录后即可与本站同步。",
       "landing.tag_windows": "Windows",
+      "landing.tag_mac": "macOS",
       "landing.tag_source": "开源",
       "landing.download_win_title": "TickNote.exe",
       "landing.download_win_body":
         "最新 Windows x64 便携版。直接运行，首次启动可选择数据目录。",
       "landing.download_win_btn": "下载 TickNote.exe",
+      "landing.download_mac_title": "TickNote for Mac",
+      "landing.download_mac_body":
+        "提供 Apple Silicon 与 Intel 的 DMG。M 系列芯片请选 arm64。",
+      "landing.download_mac_arm_btn": "下载 Apple Silicon",
+      "landing.download_mac_intel_btn": "下载 Intel",
       "landing.download_releases": "全部版本",
+      "landing.power_title": "两个地址，打开后半程能力",
+      "landing.power_sub":
+        "一张可分享的公开页，再加上任何 AI 客户端都能调用的 MCP 端点——同一账号，同一条时间线。",
+      "landing.power_url_title": "公开页一址即达",
+      "landing.power_url_body":
+        "在设置里打开公开开关。地址永远是 <code>/用户名/public</code>，可收藏、可嵌入、可转发。",
+      "landing.power_url_examples": "看示例",
+      "landing.power_mcp_title": "把时间线交给 AI",
+      "landing.power_mcp_body":
+        "生成一次令牌，把 Cursor（或任意 MCP 客户端）接到 <code>/mcp</code>，即可查询统计与备注。",
+      "landing.power_mcp_guide": "查看 MCP 配置片段",
+      "landing.copy_mcp": "复制 MCP 地址",
       "landing.download_src_title": "GitHub",
       "landing.download_src_body": "源码、议题与更新说明都在 GitHub。",
       "landing.download_src_btn": "打开仓库",
@@ -684,6 +737,9 @@
       "landing.p_win_title": "Windows 便携版",
       "landing.p_win_body":
         "TickNote.exe 不用安装。第一次打开时，选择存放记录的文件夹。",
+      "landing.p_mac_title": "macOS（Apple Silicon / Intel）",
+      "landing.p_mac_body":
+        "提供 arm64 与 x64 的 DMG。当前未公证，若系统拦截可右键「打开」一次。",
       "landing.p_web_title": "网页控制台",
       "landing.p_web_body":
         "任何浏览器，包括手机。搜索时间线、修改一段记录、看这一周的形状。",
@@ -703,7 +759,7 @@
       "landing.faq_sub": "短回答。其余在指南里。",
       "landing.faq_q1": "需要安装程序吗？",
       "landing.faq_a1":
-        "不用。下载 TickNote.exe 直接运行。第一次会问数据放在哪个文件夹。",
+        "不用。Windows 下载 TickNote.exe 直接运行；Mac 打开 DMG 拖到「应用程序」（若被拦截可右键打开一次）。第一次会问数据放在哪个文件夹。",
       "landing.faq_q2": "记录存在哪里？",
       "landing.faq_a2":
         "在你选的文件夹里。登录同步后，本站按更新时间合并多台设备。桌面上的那一份仍然是你的。",
@@ -924,6 +980,16 @@
       "settings.username": "用户名",
       "settings.display_name": "显示名称",
       "settings.display_name_ph": "例如：小王",
+      "settings.avatar": "头像",
+      "settings.avatar_hint": "支持 JPEG / PNG / WebP / GIF，最大 2MB，会显示在公开页。",
+      "settings.avatar_upload": "上传头像",
+      "settings.avatar_clear": "清除头像",
+      "settings.avatar_updated": "头像已更新",
+      "settings.avatar_removed": "头像已清除",
+      "settings.avatar_link": "头像链接",
+      "settings.avatar_link_ph": "https://…",
+      "settings.avatar_link_hint": "可选。填写后，公开页点击头像会打开该链接。",
+      "api.avatar_invalid": "头像需为 JPEG/PNG/WebP/GIF，且不超过 2MB",
       "settings.bio": "公开页副标题",
       "settings.bio_ph": "显示在公开页标题下方；留空则不显示",
       "settings.bio_hint": "会出现在公开页标题下面。留空则隐藏。",
