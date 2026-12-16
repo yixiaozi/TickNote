@@ -362,6 +362,11 @@
       "app.detail_save": "Save",
       "app.detail_saving": "Saving…",
       "app.detail_saved": "Saved",
+      "app.detail_delete": "Delete",
+      "app.detail_deleting": "Deleting…",
+      "app.detail_deleted": "Deleted",
+      "app.detail_delete_confirm":
+        "Delete this time block? It will sync as deleted to your devices.",
       "app.detail_no_files": "No attachments yet.",
       "app.detail_open_file": "Open",
       "app.detail_remove_file": "Remove",
@@ -904,6 +909,11 @@
       "app.detail_save": "保存",
       "app.detail_saving": "保存中…",
       "app.detail_saved": "已保存",
+      "app.detail_delete": "删除",
+      "app.detail_deleting": "删除中…",
+      "app.detail_deleted": "已删除",
+      "app.detail_delete_confirm":
+        "删除这条时间记录？将以已删除状态同步到你的设备。",
       "app.detail_no_files": "还没有附件。",
       "app.detail_open_file": "打开",
       "app.detail_remove_file": "移除",

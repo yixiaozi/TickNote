@@ -25,6 +25,7 @@ const detailAttachList = document.getElementById("detailAttachList");
 const detailCloseBtn = document.getElementById("detailCloseBtn");
 const detailFileInput = document.getElementById("detailFileInput");
 const detailSaveBtn = document.getElementById("detailSaveBtn");
+const detailDeleteBtn = document.getElementById("detailDeleteBtn");
 const detailSaveStatus = document.getElementById("detailSaveStatus");
 const detailPanel = document.querySelector(".detail-panel");
 const detailTagRow = document.getElementById("detailTagRow");
@@ -599,6 +600,63 @@ async function persistDetail() {
   }
 }
 
+/** Soft-delete tombstone — same shape desktop sync uses so peers drop the row. */
+function buildDeleteTombstone(current) {
+  const stamp = new Date().toISOString();
+  return {
+    id: current.id,
+    note: current.note || "",
+    details: "",
+    attachments: [],
+    tags: Array.isArray(current.tags) ? current.tags : [],
+    rounds: 0,
+    minutes: 0,
+    device: current.device || "",
+    startedAt: current.startedAt || null,
+    endedAt: current.endedAt || null,
+    updatedAt: stamp,
+    deleted: true,
+    isPrivate: Boolean(current.isPrivate),
+  };
+}
+
+async function deleteDetailSession() {
+  if (!detailSessionId || detailPersisting) return;
+  const current = (lastSessions || []).find((s) => s.id === detailSessionId);
+  if (!current) return;
+  if (!window.confirm(t("app.detail_delete_confirm"))) return;
+
+  if (detailPersistTimer) {
+    clearTimeout(detailPersistTimer);
+    detailPersistTimer = null;
+  }
+
+  detailPersisting = true;
+  if (detailDeleteBtn) detailDeleteBtn.disabled = true;
+  if (detailSaveBtn) detailSaveBtn.disabled = true;
+  if (detailSaveStatus) detailSaveStatus.textContent = t("app.detail_deleting");
+  try {
+    const tombstone = buildDeleteTombstone(current);
+    await api("/api/sync/push", {
+      method: "POST",
+      body: JSON.stringify({ sessions: [tombstone] }),
+    });
+    lastSessions = (lastSessions || []).filter((s) => s.id !== tombstone.id);
+    paintSessions();
+    if (detailSaveStatus) detailSaveStatus.textContent = t("app.detail_deleted");
+    closeDetail();
+  } catch (err) {
+    if (detailSaveStatus) {
+      detailSaveStatus.textContent = err.message || String(err);
+    }
+    alert(err.message || String(err));
+  } finally {
+    detailPersisting = false;
+    if (detailDeleteBtn) detailDeleteBtn.disabled = false;
+    if (detailSaveBtn) detailSaveBtn.disabled = false;
+  }
+}
+
 function schedulePersistDetail(delayMs = 500) {
   if (!detailSessionId) return;
   if (detailPersistTimer) clearTimeout(detailPersistTimer);
@@ -688,6 +746,10 @@ detailSaveBtn?.addEventListener("click", () => {
     detailPersistTimer = null;
   }
   persistDetail().catch((err) => alert(err.message || String(err)));
+});
+
+detailDeleteBtn?.addEventListener("click", () => {
+  deleteDetailSession().catch((err) => alert(err.message || String(err)));
 });
 
 [
