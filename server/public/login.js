@@ -38,7 +38,7 @@ async function submitAuth(mode) {
       }),
     });
     setToken(data.token);
-    location.href = "/app";
+    location.href = nextPathAfterLogin();
   } catch (err) {
     authError.textContent = err.message;
     authError.classList.remove("hidden");
@@ -46,6 +46,19 @@ async function submitAuth(mode) {
     loginBtn.disabled = false;
     registerBtn.disabled = false;
   }
+}
+
+/** Allow /login?next=/m (same-origin path only). */
+function nextPathAfterLogin() {
+  try {
+    const next = new URLSearchParams(location.search).get("next") || "";
+    if (next.startsWith("/") && !next.startsWith("//") && !next.includes("://")) {
+      return next;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "/app";
 }
 
 authForm.addEventListener("submit", (event) => {
@@ -97,7 +110,7 @@ if (passwordToggle && passwordInput) {
   if (!getToken()) return;
   try {
     await api("/api/me");
-    location.href = "/app";
+    location.href = nextPathAfterLogin();
   } catch {
     setToken("");
   }

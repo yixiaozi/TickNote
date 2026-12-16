@@ -1929,6 +1929,8 @@ app.get("/api/admin/users/:id/sessions", adminRequired, (req, res) => {
 });
 
 app.get("/app", (_req, res) => sendPage(res, "app.html"));
+app.get("/m", (_req, res) => sendPage(res, "mobile.html"));
+app.get("/mobile", (_req, res) => sendPage(res, "mobile.html"));
 app.get("/stats", (_req, res) => sendPage(res, "insight.html"));
 app.get("/settings", (_req, res) => sendPage(res, "settings.html"));
 app.get("/attachments", (_req, res) => sendPage(res, "attachments.html"));
@@ -1941,6 +1943,8 @@ app.get("/:username/public", (req, res, next) => {
     [
       "api",
       "app",
+      "m",
+      "mobile",
       "stats",
       "settings",
       "attachments",
