@@ -1084,7 +1084,7 @@ body.detail-open {
 .detail-panel,
 .detail-dialog {
   width: min(560px, 100%);
-  max-height: min(92vh, 920px);
+  max-height: min(90vh, 760px);
   background: var(--card);
   border: 1px solid var(--line-soft);
   border-radius: 22px;
@@ -1112,7 +1112,7 @@ body.detail-open {
   justify-content: space-between;
   gap: 12px;
   align-items: flex-start;
-  padding: 20px 22px 14px;
+  padding: 14px 18px 10px;
   border-bottom: 1px solid var(--line-soft);
   background: linear-gradient(180deg, var(--bg-soft), var(--card));
 }
@@ -1127,11 +1127,11 @@ body.detail-open {
 }
 
 .detail-body {
-  padding: 16px 22px 8px;
+  padding: 12px 18px 6px;
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   flex: 1 1 auto;
 }
 
@@ -1140,7 +1140,7 @@ body.detail-open {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 22px 18px;
+  padding: 10px 18px 12px;
   border-top: 1px solid var(--line-soft);
   background: var(--bg-soft);
 }
@@ -1171,12 +1171,12 @@ body.detail-open {
 .detail-input,
 .detail-textarea {
   width: 100%;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
   font: inherit;
-  padding: 10px 12px;
+  padding: 8px 10px;
 }
 
 .detail-input:focus,
@@ -1187,10 +1187,12 @@ body.detail-open {
 }
 
 .detail-textarea {
-  min-height: 160px;
+  min-height: 64px;
+  max-height: 96px;
   resize: vertical;
   white-space: pre-wrap;
-  line-height: 1.45;
+  line-height: 1.4;
+  font-size: 14px;
 }
 
 .detail-attach-head {
@@ -1198,7 +1200,7 @@ body.detail-open {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 .detail-file-label {
@@ -1253,11 +1255,6 @@ body.detail-open {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.detail-paste-hint {
-  margin: 0;
-  font-size: 12px;
 }
 
 .detail-panel.drag-over {
@@ -1875,8 +1872,8 @@ body.app-shell .public-hero {
 
 .detail-tags-block {
   display: grid;
-  gap: 8px;
-  margin: 0 0 12px;
+  gap: 4px;
+  margin: 2px 0 0;
 }
 
 .tags-manager-add {
@@ -2104,7 +2101,25 @@ button.settings-tab.is-active {
 }
 
 .detail-private-row {
-  margin: 4px 0 10px;
+  margin: 2px 0 4px;
+  padding: 8px 10px;
+}
+
+.detail-private-row .hint {
+  font-size: 12px;
+}
+
+.detail-paste-hint {
+  margin: 0;
+  font-size: 11.5px;
+}
+
+.detail-dialog .detail-grid {
+  gap: 8px;
+}
+
+.detail-dialog .tag-row {
+  margin-top: 2px;
 }
 
 /* Attachments index */
