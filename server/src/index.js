@@ -762,7 +762,10 @@ function parseTagsInput(value) {
   );
 }
 
-/** Latest session end at or before `beforeIso` (default: now). Skips future ends. */
+/**
+ * Latest usable session end at or before `beforeIso` (default: now).
+ * Skips future ends and zero-length phantoms (start≈end / minutes≈0).
+ */
 function latestSessionEndIso(userId, beforeIso = null) {
   const beforeMs = Date.parse(beforeIso || nowIso());
   if (!Number.isFinite(beforeMs)) return null;
@@ -776,15 +779,23 @@ function latestSessionEndIso(userId, beforeIso = null) {
     )
     .all(userId);
   for (const row of rows) {
-    let end = null;
-    if (row.ended_at) end = parseOptionalIso(row.ended_at);
-    if (!end) {
-      const start = parseOptionalIso(row.started_at);
-      if (!start) continue;
-      const mins = Math.max(0, Number(row.minutes) || 0);
+    const start = parseOptionalIso(row.started_at);
+    let end = row.ended_at ? parseOptionalIso(row.ended_at) : null;
+    const mins = Math.max(0, Number(row.minutes) || 0);
+    if (!end && start) {
       end = new Date(Date.parse(start) + mins * 60000).toISOString();
     }
-    if (Date.parse(end) <= beforeMs) return end;
+    if (!end) continue;
+    const endMs = Date.parse(end);
+    if (!Number.isFinite(endMs) || endMs > beforeMs) continue;
+    // Ignore instantaneous markers left by older quick-session bugs.
+    if (start) {
+      const spanMs = endMs - Date.parse(start);
+      if (!(spanMs > 1000) && mins < 0.05) continue;
+    } else if (mins < 0.05) {
+      continue;
+    }
+    return end;
   }
   return null;
 }
