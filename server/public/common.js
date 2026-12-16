@@ -424,6 +424,11 @@ async function syncAuthChrome(options = {}) {
     }
   });
 
+  const isAdmin = loggedIn && Boolean(me.isAdmin);
+  document.querySelectorAll("[data-auth-admin]").forEach((el) => {
+    el.classList.toggle("hidden", !isAdmin);
+  });
+
   document.querySelectorAll("#logoutBtn, [data-logout]").forEach((btn) => {
     wireLogout(btn);
   });

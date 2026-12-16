@@ -506,6 +506,9 @@ function exportJson() {
 async function load() {
   const me = await requireAuthOrRedirect();
   if (!me) return;
+  if (typeof syncAuthChrome === "function") {
+    await syncAuthChrome({ me });
+  }
   if (publicLink && me.isPublic && me.username) {
     publicLink.href = `/${encodeURIComponent(me.username)}/public`;
     publicLink.classList.remove("hidden");

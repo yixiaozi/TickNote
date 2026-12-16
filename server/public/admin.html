@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title data-i18n="admin.title">Admin · TickNote Timeline</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#f7f5f2" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("tn_app_theme");
+          if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="/styles.css?v=20261216admin" />
+  </head>
+  <body class="app-shell">
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span data-i18n="brand.name">TickNote Timeline</span>
+        </a>
+        <nav class="nav-links">
+          <a href="/app" data-i18n="nav.app">Dashboard</a>
+          <a href="/stats" data-i18n="nav.stats">Stats</a>
+          <a href="/attachments" data-i18n="nav.attachments">Attachments</a>
+          <a href="/admin" class="nav-current" data-auth-admin data-i18n="nav.admin">Admin</a>
+          <a href="/guide" data-i18n="nav.guide">Guide</a>
+          <a href="/settings" data-i18n="nav.settings">Settings</a>
+          <button
+            type="button"
+            class="lang-pill"
+            data-locale-toggle
+            data-locale-label
+            data-i18n-aria="lang.label"
+            aria-label="Language"
+          >
+            中文
+          </button>
+          <button type="button" class="icon-btn" id="themeBtn" aria-label="切换深浅色 / Toggle theme">
+            <svg class="ico-sun" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.2" />
+              <path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6" />
+            </svg>
+            <svg class="ico-moon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.6 8.6 0 1 0 10.4 10.4Z" />
+            </svg>
+          </button>
+          <a data-user-chip class="user-chip hidden" href="/settings"></a>
+          <button id="logoutBtn" type="button" class="ghost" data-i18n="nav.logout">
+            Log out
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="page">
+      <header class="topbar">
+        <div>
+          <p class="page-kicker" data-i18n="nav.admin">Admin</p>
+          <h1 data-i18n="admin.heading">Administration</h1>
+          <p class="sub" data-i18n="admin.sub">
+            Only the admin account can manage users and inspect all synced data.
+          </p>
+        </div>
+        <div class="topbar-actions">
+          <button id="refreshBtn" type="button" class="ghost" data-i18n="admin.refresh">
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      <section class="insight-cards admin-overview" id="adminOverview"></section>
+
+      <section class="admin-layout">
+        <section class="panel">
+          <div class="panel-head">
+            <h2 data-i18n="admin.users">Users</h2>
+            <span id="adminUserCount" class="muted"></span>
+          </div>
+          <div id="adminUserList" class="admin-user-list"></div>
+        </section>
+
+        <section class="panel admin-detail" id="adminDetail">
+          <p class="muted" id="adminDetailEmpty" data-i18n="admin.detail_title">User detail</p>
+          <form id="adminUserForm" class="admin-user-form hidden">
+            <h2 id="adminDetailHeading" data-i18n="admin.detail_title">User detail</h2>
+            <label>
+              <span data-i18n="admin.username">Username</span>
+              <input id="adminUsername" name="username" required maxlength="32" />
+            </label>
+            <label>
+              <span data-i18n="admin.display_name">Display name</span>
+              <input id="adminDisplayName" name="displayName" maxlength="40" />
+            </label>
+            <label>
+              <span data-i18n="admin.password_new">New password</span>
+              <input id="adminPassword" name="password" type="password" minlength="6" autocomplete="new-password" />
+            </label>
+            <p class="hint" data-i18n="admin.password_hint">
+              Leave blank to keep the current password.
+            </p>
+            <label>
+              <span data-i18n="admin.bio">Bio</span>
+              <textarea id="adminBio" name="bio" rows="3" maxlength="280"></textarea>
+            </label>
+            <label class="toggle-row">
+              <div>
+                <strong data-i18n="admin.is_public">Public page</strong>
+              </div>
+              <label class="switch">
+                <input id="adminIsPublic" type="checkbox" />
+                <span></span>
+              </label>
+            </label>
+            <div class="auth-actions">
+              <button type="submit" class="primary" data-i18n="admin.save">Save user</button>
+              <button
+                type="button"
+                id="adminDeleteBtn"
+                class="ghost"
+                data-i18n="admin.delete"
+              >
+                Delete user
+              </button>
+            </div>
+            <p id="adminFormStatus" class="muted"></p>
+          </form>
+          <div id="adminSessionBlock" class="admin-session-block hidden">
+            <h3 id="adminSessionTitle"></h3>
+            <div id="adminSessionList" class="admin-session-list"></div>
+          </div>
+        </section>
+      </section>
+      <p id="adminStatus" class="muted"></p>
+    </main>
+
+    <script src="/i18n.js?v=20261216admin"></script>
+    <script src="/common.js?v=20261216admin"></script>
+    <script src="/admin.js?v=20261216admin"></script>
+    <script src="/theme.js?v=20261215t"></script>
+  </body>
+</html>

@@ -49,6 +49,9 @@ const API_ERRORS = {
     server_error: "Server error",
     invalid_time: "Invalid time value",
     invalid_range: "End time must be after start time",
+    admin_only: "Admin only",
+    admin_protected: "The admin account cannot be deleted or renamed",
+    user_not_found: "User not found",
   },
   zh: {
     not_logged_in: "未登录",
@@ -64,8 +67,21 @@ const API_ERRORS = {
     server_error: "服务器错误",
     invalid_time: "时间格式无效",
     invalid_range: "结束时间必须晚于开始时间",
+    admin_only: "仅管理员可操作",
+    admin_protected: "管理员账号不可删除或改名",
+    user_not_found: "用户不存在",
   },
 };
+
+/** 唯一管理员用户名（大小写不敏感） */
+const ADMIN_USERNAME = "admin";
+
+function isAdminUser(user) {
+  return (
+    Boolean(user) &&
+    String(user.username || "").trim().toLowerCase() === ADMIN_USERNAME
+  );
+}
 
 const app = express();
 app.set("trust proxy", 1);
@@ -168,6 +184,7 @@ function userPublicFields(row) {
     publicUrl: `/${encodeURIComponent(row.username)}/public`,
     hasMcpToken: Boolean(row.mcp_token),
     mcpUrl: "/mcp",
+    isAdmin: isAdminUser(row),
   };
 }
 
@@ -216,6 +233,35 @@ function authRequired(req, res, next) {
   if (!user) return res.status(401).json(apiError(req, "session_expired"));
   req.user = user;
   next();
+}
+
+function adminRequired(req, res, next) {
+  authRequired(req, res, () => {
+    if (!isAdminUser(req.user)) {
+      return res.status(403).json(apiError(req, "admin_only"));
+    }
+    next();
+  });
+}
+
+function adminUserSummary(row) {
+  const stats = db
+    .prepare(
+      `SELECT
+         COUNT(*) AS sessionCount,
+         COALESCE(SUM(CASE WHEN deleted = 0 THEN minutes ELSE 0 END), 0) AS totalMinutes,
+         MAX(updated_at) AS lastUpdated
+       FROM sessions WHERE user_id = ?`
+    )
+    .get(row.id);
+  return {
+    ...userPublicFields(row),
+    sessionCount: Number(stats?.sessionCount) || 0,
+    totalMinutes: Math.round((Number(stats?.totalMinutes) || 0) * 10) / 10,
+    lastUpdated: stats?.lastUpdated || null,
+    hasPassword: Boolean(row.password_hash),
+    passwordAlgo: "bcrypt",
+  };
 }
 
 function applyUserSettings(userId, body = {}) {
@@ -1415,10 +1461,218 @@ function sendPage(res, name) {
   res.sendFile(path.join(PUBLIC_DIR, name));
 }
 
+app.get("/api/admin/overview", adminRequired, (_req, res) => {
+  const users = db.prepare(`SELECT COUNT(*) AS c FROM users`).get().c;
+  const sessions = db
+    .prepare(`SELECT COUNT(*) AS c FROM sessions WHERE deleted = 0`)
+    .get().c;
+  const minutes = db
+    .prepare(
+      `SELECT COALESCE(SUM(minutes), 0) AS m FROM sessions WHERE deleted = 0`
+    )
+    .get().m;
+  const publicUsers = db
+    .prepare(`SELECT COUNT(*) AS c FROM users WHERE is_public = 1`)
+    .get().c;
+  res.json({
+    users,
+    sessions,
+    publicUsers,
+    totalMinutes: Math.round((Number(minutes) || 0) * 10) / 10,
+    adminUsername: ADMIN_USERNAME,
+  });
+});
+
+app.get("/api/admin/users", adminRequired, (_req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT id, username, display_name, bio, is_public, public_title, created_at,
+              mcp_token, sensitive_words, show_public_devices, tags_catalog_json,
+              password_hash
+       FROM users
+       ORDER BY username COLLATE NOCASE ASC`
+    )
+    .all();
+  res.json({ users: rows.map(adminUserSummary) });
+});
+
+app.get("/api/admin/users/:id", adminRequired, (req, res) => {
+  const id = Number(req.params.id);
+  const row = db
+    .prepare(
+      `SELECT id, username, display_name, bio, is_public, public_title, created_at,
+              mcp_token, sensitive_words, show_public_devices, tags_catalog_json,
+              password_hash
+       FROM users WHERE id = ?`
+    )
+    .get(id);
+  if (!row) return res.status(404).json(apiError(req, "user_not_found"));
+  const sessions = db
+    .prepare(
+      `SELECT * FROM sessions
+       WHERE user_id = ?
+       ORDER BY COALESCE(ended_at, started_at, updated_at) DESC
+       LIMIT 200`
+    )
+    .all(id)
+    .map(rowToSession);
+  res.json({
+    user: {
+      ...adminUserSummary(row),
+      sensitiveWords: sensitiveWordsFromUser(row),
+      tagsCatalog: tagsCatalogFromUser(row),
+    },
+    sessions,
+  });
+});
+
+app.patch("/api/admin/users/:id", adminRequired, (req, res) => {
+  const id = Number(req.params.id);
+  const full = db
+    .prepare(
+      `SELECT id, username, display_name, bio, is_public, public_title, created_at,
+              mcp_token, sensitive_words, show_public_devices, tags_catalog_json,
+              password_hash
+       FROM users WHERE id = ?`
+    )
+    .get(id);
+  if (!full) return res.status(404).json(apiError(req, "user_not_found"));
+
+  const body = req.body || {};
+  let username = String(body.username ?? full.username).trim();
+  if (!/^[a-zA-Z0-9_\u4e00-\u9fff.-]{2,32}$/.test(username)) {
+    return res.status(400).json(apiError(req, "username_invalid"));
+  }
+  if (isAdminUser(full) && username.toLowerCase() !== ADMIN_USERNAME) {
+    return res.status(400).json(apiError(req, "admin_protected"));
+  }
+  if (!isAdminUser(full) && username.toLowerCase() === ADMIN_USERNAME) {
+    return res.status(400).json(apiError(req, "admin_protected"));
+  }
+  const taken = getUserByUsername(username);
+  if (taken && taken.id !== full.id) {
+    return res.status(409).json(apiError(req, "username_taken"));
+  }
+
+  const displayName = String(body.displayName ?? full.display_name ?? "")
+    .trim()
+    .slice(0, 40);
+  const bio = String(body.bio ?? full.bio ?? "").trim().slice(0, 280);
+  const publicTitle = String(body.publicTitle ?? full.public_title ?? "")
+    .trim()
+    .slice(0, 80);
+  const isPublic =
+    typeof body.isPublic === "boolean"
+      ? body.isPublic
+        ? 1
+        : 0
+      : full.is_public
+        ? 1
+        : 0;
+  const showPublicDevices =
+    typeof body.showPublicDevices === "boolean"
+      ? body.showPublicDevices
+        ? 1
+        : 0
+      : full.show_public_devices == null
+        ? 1
+        : full.show_public_devices
+          ? 1
+          : 0;
+  const sensitiveWords = JSON.stringify(
+    parseSensitiveWords(
+      body.sensitiveWords != null ? body.sensitiveWords : full.sensitive_words
+    )
+  );
+
+  let passwordHash = full.password_hash;
+  if (body.password != null && String(body.password).length) {
+    const password = String(body.password);
+    if (password.length < 6 || password.length > 72) {
+      return res.status(400).json(apiError(req, "password_invalid"));
+    }
+    passwordHash = bcrypt.hashSync(password, 10);
+  }
+
+  db.prepare(
+    `UPDATE users SET
+       username = ?,
+       display_name = ?,
+       bio = ?,
+       public_title = ?,
+       is_public = ?,
+       show_public_devices = ?,
+       sensitive_words = ?,
+       password_hash = ?
+     WHERE id = ?`
+  ).run(
+    username,
+    displayName || username,
+    bio,
+    publicTitle,
+    isPublic,
+    showPublicDevices,
+    sensitiveWords,
+    passwordHash,
+    id
+  );
+
+  const updated = db
+    .prepare(
+      `SELECT id, username, display_name, bio, is_public, public_title, created_at,
+              mcp_token, sensitive_words, show_public_devices, tags_catalog_json,
+              password_hash
+       FROM users WHERE id = ?`
+    )
+    .get(id);
+  res.json({
+    ok: true,
+    user: adminUserSummary(updated),
+    passwordUpdated: Boolean(body.password && String(body.password).length),
+  });
+});
+
+app.delete("/api/admin/users/:id", adminRequired, (req, res) => {
+  const id = Number(req.params.id);
+  const row = db
+    .prepare(`SELECT id, username FROM users WHERE id = ?`)
+    .get(id);
+  if (!row) return res.status(404).json(apiError(req, "user_not_found"));
+  if (isAdminUser(row)) {
+    return res.status(400).json(apiError(req, "admin_protected"));
+  }
+  if (row.id === req.user.id) {
+    return res.status(400).json(apiError(req, "admin_protected"));
+  }
+  const tx = db.transaction(() => {
+    db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(id);
+    db.prepare(`DELETE FROM users WHERE id = ?`).run(id);
+  });
+  tx();
+  res.json({ ok: true, deletedId: id });
+});
+
+app.get("/api/admin/users/:id/sessions", adminRequired, (req, res) => {
+  const id = Number(req.params.id);
+  const exists = db.prepare(`SELECT id FROM users WHERE id = ?`).get(id);
+  if (!exists) return res.status(404).json(apiError(req, "user_not_found"));
+  const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 500));
+  const rows = db
+    .prepare(
+      `SELECT * FROM sessions
+       WHERE user_id = ?
+       ORDER BY COALESCE(ended_at, started_at, updated_at) DESC
+       LIMIT ?`
+    )
+    .all(id, limit);
+  res.json({ sessions: rows.map(rowToSession) });
+});
+
 app.get("/app", (_req, res) => sendPage(res, "app.html"));
 app.get("/stats", (_req, res) => sendPage(res, "insight.html"));
 app.get("/settings", (_req, res) => sendPage(res, "settings.html"));
 app.get("/attachments", (_req, res) => sendPage(res, "attachments.html"));
+app.get("/admin", (_req, res) => sendPage(res, "admin.html"));
 app.get("/login", (_req, res) => sendPage(res, "login.html"));
 app.get("/guide", (_req, res) => sendPage(res, "guide.html"));
 app.get("/:username/public", (req, res, next) => {
@@ -1430,6 +1684,7 @@ app.get("/:username/public", (req, res, next) => {
       "stats",
       "settings",
       "attachments",
+      "admin",
       "login",
       "guide",
       "mcp",
