@@ -102,6 +102,12 @@
             >Download for Windows &amp; Mac</a
           >
           <a class="btn soft" href="/login#register" data-i18n="landing.cta_start">Get started</a>
+          <a
+            class="btn soft"
+            href="shortcuts://import-shortcut?name=TickNote%20Add%20Session&amp;url=https%3A%2F%2Ftimeline.wangyang.wiki%2Fshortcuts%2FTickNote-Add-Session.shortcut"
+            data-i18n="landing.cta_ios_shortcut"
+            >Install iOS Shortcut</a
+          >
           <a class="btn ghost" href="#power" data-i18n="landing.cta_power">MCP &amp; public URL</a>
         </div>
         <div class="hero-meta">
@@ -181,13 +187,14 @@
     <section class="section" id="power">
       <div class="section-head">
         <div>
-          <h2 data-i18n="landing.power_title">Two URLs that unlock the rest</h2>
-          <p class="sub" data-i18n="landing.power_sub">
-            A shareable public page, and an MCP endpoint any AI client can call — same account, same timeline.
+          <h2 data-i18n="landing.power_title">Three doors that unlock the rest</h2>
+          <p class="sub" data-i18n-html="landing.power_sub">
+            A public page, an MCP endpoint, and an iOS Shortcut that posts time blocks to
+            <code>/api/sessions/quick</code> — same account, same timeline.
           </p>
         </div>
       </div>
-      <div class="power-grid">
+      <div class="power-grid power-grid-3">
         <article class="power-card">
           <span class="tag" data-i18n="landing.tag_public">Public</span>
           <h3 data-i18n="landing.power_url_title">One public URL</h3>
@@ -219,6 +226,34 @@
               Copy MCP URL
             </button>
             <a class="btn ghost" href="/guide#mcp" data-i18n="landing.power_mcp_guide">MCP setup snippet</a>
+          </div>
+        </article>
+        <article class="power-card" id="ios-shortcut">
+          <span class="tag" data-i18n="landing.tag_ios">iOS</span>
+          <h3 data-i18n="landing.power_ios_title">Shortcuts → timeline</h3>
+          <p data-i18n-html="landing.power_ios_body">
+            One tap installs a Shortcut that asks for a title and minutes, then
+            <code>POST</code>s to <code>/api/sessions/quick</code>. Paste your MCP token on import.
+          </p>
+          <code class="power-code" id="iosShortcutImportUrl"
+            >shortcuts://import-shortcut?name=TickNote%20Add%20Session&amp;url=https%3A%2F%2Ftimeline.wangyang.wiki%2Fshortcuts%2FTickNote-Add-Session.shortcut</code
+          >
+          <div class="download-actions">
+            <a
+              class="btn primary"
+              href="shortcuts://import-shortcut?name=TickNote%20Add%20Session&amp;url=https%3A%2F%2Ftimeline.wangyang.wiki%2Fshortcuts%2FTickNote-Add-Session.shortcut"
+              data-i18n="landing.cta_ios_shortcut"
+              >Install iOS Shortcut</a
+            >
+            <a
+              class="btn soft"
+              href="/shortcuts/TickNote-Add-Session.shortcut?download=1"
+              data-i18n="landing.ios_shortcut_download"
+              >Download .shortcut</a
+            >
+            <a class="btn ghost" href="/shortcuts/" data-i18n="landing.ios_shortcut_help"
+              >Setup notes</a
+            >
           </div>
         </article>
       </div>

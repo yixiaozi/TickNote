@@ -98,7 +98,22 @@ app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true }));
-app.use(express.static(PUBLIC_DIR));
+app.use(
+  express.static(PUBLIC_DIR, {
+    setHeaders(res, filePath) {
+      if (!String(filePath).endsWith(".shortcut")) return;
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      const download = String(res.req?.query?.download || "");
+      if (download === "1") {
+        res.setHeader(
+          "Content-Disposition",
+          'attachment; filename="TickNote-Add-Session.shortcut"'
+        );
+      }
+    },
+  })
+);
 
 function requestLocale(req) {
   const header =

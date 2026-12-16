@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TickNote · iOS Shortcut</title>
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="stylesheet" href="/styles.css?v=20261216s" />
+    <style>
+      .sc-wrap {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 48px 20px 80px;
+      }
+      .sc-wrap h1 {
+        font-family: var(--font-serif);
+        font-size: 2rem;
+        margin: 0 0 12px;
+      }
+      .sc-wrap ol {
+        line-height: 1.7;
+        color: var(--ink-2);
+        padding-left: 1.25rem;
+      }
+      .sc-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin: 20px 0 28px;
+      }
+      .sc-code {
+        display: block;
+        word-break: break-all;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: var(--bg-soft);
+        border: 1px solid var(--line-soft);
+        font-size: 13px;
+      }
+      .sc-note {
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.65;
+      }
+    </style>
+  </head>
+  <body class="studio">
+    <div class="sc-wrap">
+      <p class="kicker">iOS Shortcuts</p>
+      <h1>把时间块推到 TickNote</h1>
+      <p class="sc-note">
+        快捷指令会向
+        <code>POST /api/sessions/quick</code>
+        发送标题与时长。安装时粘贴「设置 → MCP」里的令牌；令牌不会写进仓库或分享页。
+      </p>
+      <div class="sc-actions">
+        <a
+          class="btn primary"
+          id="installBtn"
+          href="shortcuts://import-shortcut?name=TickNote%20Add%20Session&amp;url=https%3A%2F%2Ftimeline.wangyang.wiki%2Fshortcuts%2FTickNote-Add-Session.shortcut"
+          >在 iPhone 上安装</a
+        >
+        <a class="btn soft" href="/shortcuts/TickNote-Add-Session.shortcut?download=1"
+          >下载 .shortcut 文件</a
+        >
+        <a class="btn ghost" href="/settings#mcp">去生成 MCP 令牌</a>
+        <a class="btn ghost" href="/">回首页</a>
+      </div>
+      <p class="sc-note">完整导入链接：</p>
+      <code class="sc-code" id="importUrl"
+        >shortcuts://import-shortcut?name=TickNote%20Add%20Session&amp;url=https%3A%2F%2Ftimeline.wangyang.wiki%2Fshortcuts%2FTickNote-Add-Session.shortcut</code
+      >
+      <h2 style="margin-top: 32px; font-family: var(--font-serif)">用法</h2>
+      <ol>
+        <li>在本站登录，打开「设置 → MCP」，生成并复制令牌。</li>
+        <li>用 iPhone Safari 打开本页，点「在 iPhone 上安装」。</li>
+        <li>若系统提示不受信任：设置 → 快捷指令 → 打开「允许不受信任的快捷指令」。</li>
+        <li>若 <code>shortcuts://</code> 被系统拒绝：下载 <code>.shortcut</code>，用「文件」打开并分享到「快捷指令」。</li>
+        <li>导入时粘贴 MCP 令牌（不要加 <code>Bearer</code>）。</li>
+        <li>运行后输入标题与分钟数；留空分钟则从上次结束时间接到现在。</li>
+      </ol>
+    </div>
+  </body>
+</html>

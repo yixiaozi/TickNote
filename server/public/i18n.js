@@ -88,12 +88,14 @@
       "landing.cta_app": "Open dashboard",
       "landing.cta_features": "See features",
       "landing.cta_power": "MCP & public URL",
+      "landing.cta_ios_shortcut": "Install iOS Shortcut",
       "landing.download_title": "Download TickNote",
       "landing.download_sub":
         "Windows portable and macOS DMG. Sync with this website after you sign in.",
       "landing.tag_windows": "Windows",
       "landing.tag_mac": "macOS",
       "landing.tag_source": "Open source",
+      "landing.tag_ios": "iOS",
       "landing.download_win_title": "TickNote.exe",
       "landing.download_win_body":
         "Latest portable build for Windows x64. Run it directly; pick a data folder on first launch.",
@@ -104,9 +106,9 @@
       "landing.download_mac_arm_btn": "Download Apple Silicon",
       "landing.download_mac_intel_btn": "Download Intel",
       "landing.download_releases": "All releases",
-      "landing.power_title": "Two URLs that unlock the rest",
+      "landing.power_title": "Three doors that unlock the rest",
       "landing.power_sub":
-        "A shareable public page, and an MCP endpoint any AI client can call — same account, same timeline.",
+        "A public page, an MCP endpoint, and an iOS Shortcut that posts time blocks to <code>/api/sessions/quick</code> — same account, same timeline.",
       "landing.power_url_title": "One public URL",
       "landing.power_url_body":
         "Turn sharing on in Settings. Your page is always <code>/username/public</code> — ready to bookmark, embed, or send.",
@@ -116,6 +118,11 @@
         "Mint a token once. Point Cursor (or any MCP client) at <code>/mcp</code> and let the model query your stats and notes.",
       "landing.power_mcp_guide": "MCP setup snippet",
       "landing.copy_mcp": "Copy MCP URL",
+      "landing.power_ios_title": "Shortcuts → timeline",
+      "landing.power_ios_body":
+        "One tap installs a Shortcut that asks for a title and minutes, then <code>POST</code>s to <code>/api/sessions/quick</code>. Paste your MCP token on import.",
+      "landing.ios_shortcut_download": "Download .shortcut",
+      "landing.ios_shortcut_help": "Setup notes",
       "landing.download_src_title": "GitHub",
       "landing.download_src_body":
         "Source code, issues, and release notes live on GitHub.",
@@ -630,12 +637,14 @@
       "landing.cta_app": "打开控制台",
       "landing.cta_features": "了解功能",
       "landing.cta_power": "MCP 与公开页",
+      "landing.cta_ios_shortcut": "安装 iOS 快捷指令",
       "landing.download_title": "下载 TickNote",
       "landing.download_sub":
         "Windows 便携版与 macOS DMG。注册登录后即可与本站同步。",
       "landing.tag_windows": "Windows",
       "landing.tag_mac": "macOS",
       "landing.tag_source": "开源",
+      "landing.tag_ios": "iOS",
       "landing.download_win_title": "TickNote.exe",
       "landing.download_win_body":
         "最新 Windows x64 便携版。直接运行，首次启动可选择数据目录。",
@@ -646,9 +655,9 @@
       "landing.download_mac_arm_btn": "下载 Apple Silicon",
       "landing.download_mac_intel_btn": "下载 Intel",
       "landing.download_releases": "全部版本",
-      "landing.power_title": "两个地址，打开后半程能力",
+      "landing.power_title": "三扇门，打开后半程能力",
       "landing.power_sub":
-        "一张可分享的公开页，再加上任何 AI 客户端都能调用的 MCP 端点——同一账号，同一条时间线。",
+        "公开页、MCP 端点，以及把时间块推到 <code>/api/sessions/quick</code> 的 iOS 快捷指令——同一账号，同一条时间线。",
       "landing.power_url_title": "公开页一址即达",
       "landing.power_url_body":
         "在设置里打开公开开关。地址永远是 <code>/用户名/public</code>，可收藏、可嵌入、可转发。",
@@ -658,6 +667,11 @@
         "生成一次令牌，把 Cursor（或任意 MCP 客户端）接到 <code>/mcp</code>，即可查询统计与备注。",
       "landing.power_mcp_guide": "查看 MCP 配置片段",
       "landing.copy_mcp": "复制 MCP 地址",
+      "landing.power_ios_title": "快捷指令 → 时间线",
+      "landing.power_ios_body":
+        "一键安装快捷指令：询问标题与分钟数，再 <code>POST</code> 到 <code>/api/sessions/quick</code>。导入时粘贴 MCP 令牌。",
+      "landing.ios_shortcut_download": "下载 .shortcut",
+      "landing.ios_shortcut_help": "安装说明",
       "landing.download_src_title": "GitHub",
       "landing.download_src_body": "源码、议题与更新说明都在 GitHub。",
       "landing.download_src_btn": "打开仓库",
