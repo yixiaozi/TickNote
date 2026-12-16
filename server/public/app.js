@@ -347,7 +347,7 @@ function paintDashboard() {
     maxMinutes: STATS_MAX_MINUTES,
   });
   lastSummary = summary;
-  renderSummaryCards(summaryCards, summary);
+  if (summaryCards) renderSummaryCards(summaryCards, summary);
   paintInsights();
   paintHeatmap();
   syncRangeUi();
@@ -377,6 +377,7 @@ async function loadDashboard() {
   const me = await requireAuthOrRedirect();
   if (!me) return;
   lastMe = me;
+  paintUserChip(me);
 
   welcome.textContent = t("app.welcome", {
     name: me.displayName || me.username,
@@ -404,6 +405,7 @@ async function loadDashboard() {
 function rerenderCached() {
   if (window.TickNoteI18n) window.TickNoteI18n.applyI18n();
   if (lastMe) {
+    paintUserChip(lastMe);
     welcome.textContent = t("app.welcome", {
       name: lastMe.displayName || lastMe.username,
     });
@@ -427,7 +429,27 @@ function closeDetail() {
   detailAttachments = [];
   detailOverlay?.classList.add("hidden");
   detailOverlay?.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("detail-open");
   if (detailSaveStatus) detailSaveStatus.textContent = "";
+}
+
+function paintUserChip(me) {
+  const chip = document.getElementById("userChip");
+  if (!chip || !me) return;
+  const name = me.displayName || me.username || "";
+  const initial = String(name).trim().slice(0, 1).toUpperCase() || "?";
+  chip.href = "/settings";
+  chip.classList.remove("hidden");
+  chip.innerHTML = `
+    <span class="user-chip-avatar" aria-hidden="true">${escapeHtml(initial)}</span>
+    <span class="user-chip-meta">
+      <strong>${escapeHtml(name)}</strong>
+      <span>${escapeHtml(t("attachments.open_settings"))}</span>
+    </span>`;
+  chip.setAttribute(
+    "aria-label",
+    t("attachments.user_settings_aria", { name })
+  );
 }
 
 async function renderDetailAttachments() {
@@ -510,7 +532,12 @@ async function openDetail(sessionId) {
   if (detailSaveStatus) detailSaveStatus.textContent = "";
   detailOverlay?.classList.remove("hidden");
   detailOverlay?.setAttribute("aria-hidden", "false");
+  document.body.classList.add("detail-open");
   await renderDetailAttachments();
+  window.requestAnimationFrame(() => {
+    detailNoteInput?.focus();
+    detailNoteInput?.select?.();
+  });
 }
 
 function buildDetailPayload(current) {
