@@ -1277,12 +1277,12 @@
       '">' +
       '<div class="entry-time">' +
       timeHtml +
-      "</div>" +
-      '<div class="entry-body">' +
-      // 时长徽标：贴在这一条头部右侧（和左侧时间同一行的右端），浮动排版让长备注自然绕开
+      // 使用时长：放在左侧开始时刻正下方，和右侧备注脱钩
       '<span class="entry-dur">' +
       escapeHtml(dur(s.minutes)) +
       "</span>" +
+      "</div>" +
+      '<div class="entry-body">' +
       '<p class="entry-note' +
       (note === L().untitled ? " stale" : "") +
       '">' +
