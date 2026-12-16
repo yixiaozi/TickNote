@@ -64,6 +64,9 @@ function refreshLanding() {
   if (window.TickNoteI18n) {
     window.TickNoteI18n.applyI18n();
   }
+  if (typeof syncAuthChrome === "function") {
+    syncAuthChrome().catch(() => {});
+  }
   loadMeta();
   loadPublicUsers();
 }

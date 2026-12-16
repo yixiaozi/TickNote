@@ -212,6 +212,9 @@ function fillForm(user) {
 async function bootstrap() {
   const me = await requireAuthOrRedirect();
   if (!me) return;
+  if (typeof syncAuthChrome === "function") {
+    await syncAuthChrome({ me });
+  }
   fillForm(me);
   activateTab(tabFromHash(), { pushHash: false });
   try {

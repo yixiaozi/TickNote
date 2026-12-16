@@ -30,7 +30,7 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="/styles.css?v=20261216real" />
+    <link rel="stylesheet" href="/styles.css?v=20261216auth" />
   </head>
   <body class="studio">
     <header class="site-header">
@@ -40,7 +40,19 @@
           <span data-i18n="brand.name">TickNote Timeline</span>
         </a>
         <nav class="nav-links">
+          <a data-auth-user class="hidden" href="/app" data-i18n="nav.app">Dashboard</a>
+          <a data-auth-user class="hidden" href="/stats" data-i18n="nav.stats">Stats</a>
+          <a data-auth-user class="hidden" href="/attachments" data-i18n="nav.attachments">Attachments</a>
           <a href="/guide" data-i18n="nav.guide">Guide</a>
+          <a data-auth-user class="hidden" href="/settings" data-i18n="nav.settings">Settings</a>
+          <a
+            data-auth-user
+            data-public-link
+            class="hidden"
+            href="#"
+            data-i18n="nav.my_public"
+            >My public page</a
+          >
           <button
             type="button"
             class="lang-pill"
@@ -60,7 +72,19 @@
               <path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.6 8.6 0 1 0 10.4 10.4Z" />
             </svg>
           </button>
-          <a class="btn primary" href="/login" data-i18n="nav.auth">Log in / Sign up</a>
+          <a data-auth-guest class="btn primary" href="/login" data-i18n="nav.auth"
+            >Log in / Sign up</a
+          >
+          <a data-auth-user data-user-chip class="user-chip hidden" href="/settings"></a>
+          <button
+            data-auth-user
+            id="logoutBtn"
+            type="button"
+            class="ghost hidden"
+            data-i18n="nav.logout"
+          >
+            Log out
+          </button>
         </nav>
       </div>
     </header>
@@ -373,10 +397,10 @@
       </div>
     </footer>
 
-    <script src="/i18n.js?v=20261216real"></script>
-    <script src="/common.js?v=20261215s"></script>
+    <script src="/i18n.js?v=20261216auth"></script>
+    <script src="/common.js?v=20261216auth"></script>
     <script src="/studio.js?v=20261216real"></script>
-    <script src="/landing.js?v=20261216real"></script>
+    <script src="/landing.js?v=20261216auth"></script>
     <script src="/theme.js?v=20261215s"></script>
   </body>
 </html>

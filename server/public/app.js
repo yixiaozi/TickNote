@@ -434,22 +434,12 @@ function closeDetail() {
 }
 
 function paintUserChip(me) {
+  if (typeof syncAuthChrome === "function") {
+    syncAuthChrome({ me }).catch(() => {});
+    return;
+  }
   const chip = document.getElementById("userChip");
-  if (!chip || !me) return;
-  const name = me.displayName || me.username || "";
-  const initial = String(name).trim().slice(0, 1).toUpperCase() || "?";
-  chip.href = "/settings";
-  chip.classList.remove("hidden");
-  chip.innerHTML = `
-    <span class="user-chip-avatar" aria-hidden="true">${escapeHtml(initial)}</span>
-    <span class="user-chip-meta">
-      <strong>${escapeHtml(name)}</strong>
-      <span>${escapeHtml(t("attachments.open_settings"))}</span>
-    </span>`;
-  chip.setAttribute(
-    "aria-label",
-    t("attachments.user_settings_aria", { name })
-  );
+  if (chip && typeof fillUserChip === "function") fillUserChip(chip, me);
 }
 
 async function renderDetailAttachments() {

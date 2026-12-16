@@ -360,10 +360,75 @@ async function requireAuthOrRedirect() {
 
 function wireLogout(btn) {
   if (!btn) return;
+  if (btn.dataset.logoutBound) return;
+  btn.dataset.logoutBound = "1";
   btn.addEventListener("click", () => {
     setToken("");
     location.href = "/";
   });
+}
+
+async function fetchMeQuiet() {
+  if (!getToken()) return null;
+  try {
+    return await api("/api/me");
+  } catch {
+    setToken("");
+    return null;
+  }
+}
+
+function fillUserChip(el, me) {
+  if (!el || !me) return;
+  const name = me.displayName || me.username || "";
+  const initial = String(name).trim().slice(0, 1).toUpperCase() || "?";
+  if (!el.getAttribute("href")) el.href = "/settings";
+  el.classList.remove("hidden");
+  el.innerHTML = `
+    <span class="user-chip-avatar" aria-hidden="true">${escapeHtml(initial)}</span>
+    <span class="user-chip-meta">
+      <strong>${escapeHtml(name)}</strong>
+      <span>${escapeHtml(t("attachments.open_settings"))}</span>
+    </span>`;
+  el.setAttribute(
+    "aria-label",
+    t("attachments.user_settings_aria", { name })
+  );
+}
+
+/**
+ * 顶栏登录态：显示 [data-auth-user] / 隐藏 [data-auth-guest]，填充 [data-user-chip]。
+ * @param {{ me?: object|null }} [options]
+ */
+async function syncAuthChrome(options = {}) {
+  const me =
+    options.me !== undefined ? options.me : await fetchMeQuiet();
+  const loggedIn = Boolean(me);
+
+  document.querySelectorAll("[data-auth-guest]").forEach((el) => {
+    el.classList.toggle("hidden", loggedIn);
+  });
+  document.querySelectorAll("[data-auth-user]").forEach((el) => {
+    el.classList.toggle("hidden", !loggedIn);
+  });
+  document.querySelectorAll("[data-user-chip]").forEach((el) => {
+    if (loggedIn) fillUserChip(el, me);
+    else el.classList.add("hidden");
+  });
+  document.querySelectorAll("[data-public-link]").forEach((el) => {
+    if (loggedIn && me.isPublic && me.publicUrl) {
+      el.href = me.publicUrl;
+      el.classList.remove("hidden");
+    } else {
+      el.classList.add("hidden");
+    }
+  });
+
+  document.querySelectorAll("#logoutBtn, [data-logout]").forEach((btn) => {
+    wireLogout(btn);
+  });
+
+  return me;
 }
 
 /** Allow full-day blocks (e.g. imported 时间块 sleep). */

@@ -282,21 +282,11 @@ async function renderList() {
 }
 
 function paintUserChip(me) {
-  if (!userChip || !me) return;
-  const name = me.displayName || me.username || "";
-  const initial = String(name).trim().slice(0, 1).toUpperCase() || "?";
-  userChip.href = "/settings";
-  userChip.classList.remove("hidden");
-  userChip.innerHTML = `
-    <span class="user-chip-avatar" aria-hidden="true">${escapeHtml(initial)}</span>
-    <span class="user-chip-meta">
-      <strong>${escapeHtml(name)}</strong>
-      <span>${escapeHtml(t("attachments.open_settings"))}</span>
-    </span>`;
-  userChip.setAttribute(
-    "aria-label",
-    t("attachments.user_settings_aria", { name })
-  );
+  if (typeof syncAuthChrome === "function") {
+    syncAuthChrome({ me }).catch(() => {});
+    return;
+  }
+  if (userChip && typeof fillUserChip === "function") fillUserChip(userChip, me);
 }
 
 async function loadAttachments() {
