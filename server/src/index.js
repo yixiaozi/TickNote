@@ -762,25 +762,31 @@ function parseTagsInput(value) {
   );
 }
 
-function latestSessionEndIso(userId) {
-  const row = db
+/** Latest session end at or before `beforeIso` (default: now). Skips future ends. */
+function latestSessionEndIso(userId, beforeIso = null) {
+  const beforeMs = Date.parse(beforeIso || nowIso());
+  if (!Number.isFinite(beforeMs)) return null;
+  const rows = db
     .prepare(
       `SELECT ended_at, started_at, minutes
        FROM sessions
        WHERE user_id = ? AND deleted = 0
        ORDER BY COALESCE(ended_at, started_at, updated_at) DESC
-       LIMIT 1`
+       LIMIT 40`
     )
-    .get(userId);
-  if (!row) return null;
-  if (row.ended_at) {
-    const end = parseOptionalIso(row.ended_at);
-    if (end) return end;
+    .all(userId);
+  for (const row of rows) {
+    let end = null;
+    if (row.ended_at) end = parseOptionalIso(row.ended_at);
+    if (!end) {
+      const start = parseOptionalIso(row.started_at);
+      if (!start) continue;
+      const mins = Math.max(0, Number(row.minutes) || 0);
+      end = new Date(Date.parse(start) + mins * 60000).toISOString();
+    }
+    if (Date.parse(end) <= beforeMs) return end;
   }
-  const start = parseOptionalIso(row.started_at);
-  if (!start) return null;
-  const mins = Math.max(0, Number(row.minutes) || 0);
-  return new Date(Date.parse(start) + mins * 60000).toISOString();
+  return null;
 }
 
 function upsertSessionRow(userId, session) {
@@ -1244,8 +1250,9 @@ const QUICK_SESSION_DOCS = {
   contentTypes: ["application/json", "application/x-www-form-urlencoded"],
   notes: [
     "Designed for iOS Shortcuts. MCP tools are unchanged.",
-    "If startedAt is empty/omitted, start = latest session endedAt (else endedAt/now).",
-    "If endedAt is empty/omitted, end = now (or startedAt + minutes when minutes is set).",
+    "If startedAt is empty/omitted, start = latest session endedAt that is <= end/now (future ends ignored).",
+    "If endedAt is empty/omitted, end = now (or startedAt + minutes when minutes > 0).",
+    "minutes <= 0 / empty is treated as omitted for scheduling (iOS Ask-Number often sends 0).",
   ],
   fields: {
     note: "string — title (aliases: text, title, name)",
@@ -1289,15 +1296,18 @@ app.post("/api/sessions/quick", authRequired, (req, res) => {
     return res.status(400).json(apiError(req, "invalid_time"));
   }
 
-  const minutesIn = parseOptionalNumber(
+  // iOS Shortcuts "Ask for Number" often yields 0 when left blank — treat as omitted.
+  const minutesRaw = parseOptionalNumber(
     input.minutes ?? input.duration ?? input.mins
   );
+  const minutesIn =
+    minutesRaw != null && minutesRaw > 0 ? minutesRaw : null;
   const roundsIn = parseOptionalNumber(input.rounds ?? input.round);
 
   if (!endedAt) {
     if (startedAt && minutesIn != null) {
       endedAt = new Date(
-        Date.parse(startedAt) + Math.max(0, minutesIn) * 60000
+        Date.parse(startedAt) + minutesIn * 60000
       ).toISOString();
     } else {
       endedAt = nowIso();
@@ -1305,18 +1315,23 @@ app.post("/api/sessions/quick", authRequired, (req, res) => {
   }
 
   if (!startedAt) {
-    startedAt =
-      latestSessionEndIso(req.user.id) ||
-      (minutesIn != null
-        ? new Date(
-            Date.parse(endedAt) - Math.max(0, minutesIn) * 60000
-          ).toISOString()
-        : endedAt);
+    const priorEnd = latestSessionEndIso(req.user.id, endedAt);
+    if (priorEnd) {
+      startedAt = priorEnd;
+    } else if (minutesIn != null) {
+      startedAt = new Date(
+        Date.parse(endedAt) - minutesIn * 60000
+      ).toISOString();
+    } else {
+      // No history and no duration: default to a 1-minute block ending now.
+      startedAt = new Date(Date.parse(endedAt) - 60000).toISOString();
+    }
   }
 
   if (Date.parse(startedAt) > Date.parse(endedAt)) {
     if (!userProvidedStart) {
-      startedAt = endedAt;
+      // Still nothing usable — fall back to a 1-minute block at end.
+      startedAt = new Date(Date.parse(endedAt) - 60000).toISOString();
     } else {
       return res.status(400).json(apiError(req, "invalid_range"));
     }
@@ -1324,11 +1339,22 @@ app.post("/api/sessions/quick", authRequired, (req, res) => {
 
   let minutes =
     minutesIn != null
-      ? Math.max(0, Math.round(minutesIn))
+      ? Math.round(minutesIn * 10) / 10
       : Math.max(
           0,
-          Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 60000)
+          Math.round(
+            ((Date.parse(endedAt) - Date.parse(startedAt)) / 60000) * 10
+          ) / 10
         );
+  // Sub-minute inferred gaps still count as a short block (avoid 0.0 phantoms).
+  if (minutesIn == null && minutes < 0.1 && Date.parse(endedAt) > Date.parse(startedAt)) {
+    minutes = Math.max(
+      0.1,
+      Math.round(
+        ((Date.parse(endedAt) - Date.parse(startedAt)) / 60000) * 10
+      ) / 10
+    );
+  }
   const rounds =
     roundsIn != null ? Math.max(0, Math.round(roundsIn)) : minutes > 0 ? 1 : 0;
 
