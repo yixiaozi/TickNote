@@ -47,6 +47,8 @@ const API_ERRORS = {
     attachment_missing: "Attachment not found",
     attachment_invalid: "Invalid attachment",
     server_error: "Server error",
+    invalid_time: "Invalid time value",
+    invalid_range: "End time must be after start time",
   },
   zh: {
     not_logged_in: "未登录",
@@ -60,6 +62,8 @@ const API_ERRORS = {
     attachment_missing: "附件不存在",
     attachment_invalid: "附件无效",
     server_error: "服务器错误",
+    invalid_time: "时间格式无效",
+    invalid_range: "结束时间必须晚于开始时间",
   },
 };
 
@@ -67,6 +71,7 @@ const app = express();
 app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json({ limit: "5mb" }));
+app.use(express.urlencoded({ extended: true }));
 app.use(express.static(PUBLIC_DIR));
 
 function requestLocale(req) {
@@ -622,6 +627,114 @@ function listSessionsForUser(userId) {
     .all(userId);
 }
 
+function parseOptionalIso(value) {
+  if (value == null) return null;
+  const s = String(value).trim();
+  if (!s) return null;
+  const ms = Date.parse(s);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString();
+}
+
+function parseOptionalBool(value) {
+  if (typeof value === "boolean") return value;
+  if (value == null || value === "") return null;
+  const s = String(value).trim().toLowerCase();
+  if (["1", "true", "yes", "y", "on"].includes(s)) return true;
+  if (["0", "false", "no", "n", "off"].includes(s)) return false;
+  return null;
+}
+
+function parseOptionalNumber(value) {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseTagsInput(value) {
+  if (value == null || value === "") return [];
+  if (Array.isArray(value)) return normalizeTagList(value);
+  const text = String(value).trim();
+  if (!text) return [];
+  try {
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) return normalizeTagList(parsed);
+  } catch {
+    /* fall through */
+  }
+  return normalizeTagList(
+    text
+      .split(/[,，\n]+/)
+      .map((t) => t.replace(/^#/, "").trim())
+      .filter(Boolean)
+  );
+}
+
+function latestSessionEndIso(userId) {
+  const row = db
+    .prepare(
+      `SELECT ended_at, started_at, minutes
+       FROM sessions
+       WHERE user_id = ? AND deleted = 0
+       ORDER BY COALESCE(ended_at, started_at, updated_at) DESC
+       LIMIT 1`
+    )
+    .get(userId);
+  if (!row) return null;
+  if (row.ended_at) {
+    const end = parseOptionalIso(row.ended_at);
+    if (end) return end;
+  }
+  const start = parseOptionalIso(row.started_at);
+  if (!start) return null;
+  const mins = Math.max(0, Number(row.minutes) || 0);
+  return new Date(Date.parse(start) + mins * 60000).toISOString();
+}
+
+function upsertSessionRow(userId, session) {
+  const result = db
+    .prepare(
+      `INSERT INTO sessions (
+        id, user_id, note, details, attachments_json, tags_json, rounds, minutes, device,
+        started_at, ended_at, updated_at, deleted, is_private
+      ) VALUES (
+        @id, @user_id, @note, @details, @attachments_json, @tags_json, @rounds, @minutes, @device,
+        @started_at, @ended_at, @updated_at, @deleted, @is_private
+      )
+      ON CONFLICT(user_id, id) DO UPDATE SET
+        note = excluded.note,
+        details = excluded.details,
+        attachments_json = excluded.attachments_json,
+        tags_json = excluded.tags_json,
+        rounds = excluded.rounds,
+        minutes = excluded.minutes,
+        device = excluded.device,
+        started_at = excluded.started_at,
+        ended_at = excluded.ended_at,
+        updated_at = excluded.updated_at,
+        deleted = excluded.deleted,
+        is_private = excluded.is_private
+      WHERE excluded.updated_at >= sessions.updated_at`
+    )
+    .run({ ...session, user_id: userId });
+  try {
+    const tags = JSON.parse(session.tags_json || "[]");
+    if (Array.isArray(tags) && tags.length) {
+      const current = tagsCatalogFromUser(getUserById(userId));
+      const next = ensureCatalogPaths(current, tags);
+      if (JSON.stringify(current) !== JSON.stringify(next)) {
+        db.prepare(`UPDATE users SET tags_catalog_json = ? WHERE id = ?`).run(
+          JSON.stringify(next),
+          userId
+        );
+      }
+    }
+  } catch {
+    /* ignore catalog errors */
+  }
+  return result.changes > 0;
+}
+
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, service: "ticknote-timeline" });
 });
@@ -891,6 +1004,167 @@ app.get("/api/sync/pull", authRequired, (req, res) => {
 
 app.get("/api/sessions", authRequired, (req, res) => {
   res.json({ sessions: listSessionsForUser(req.user.id).map(rowToSession) });
+});
+
+const QUICK_SESSION_DOCS = {
+  method: "POST",
+  url: "/api/sessions/quick",
+  auth: "Authorization: Bearer <MCP token or JWT>",
+  contentTypes: ["application/json", "application/x-www-form-urlencoded"],
+  notes: [
+    "Designed for iOS Shortcuts. MCP tools are unchanged.",
+    "If startedAt is empty/omitted, start = latest session endedAt (else endedAt/now).",
+    "If endedAt is empty/omitted, end = now (or startedAt + minutes when minutes is set).",
+  ],
+  fields: {
+    note: "string — title (aliases: text, title, name)",
+    details: "string — body (aliases: detail, body)",
+    tags: "string CSV / #a,#b / JSON array (aliases: tag)",
+    device: 'string — default "Shortcuts"',
+    startedAt: "ISO8601 optional empty (aliases: started_at, start)",
+    endedAt: "ISO8601 optional (aliases: ended_at, end)",
+    minutes: "number optional — duration minutes (aliases: duration, mins)",
+    rounds: "number optional — default 1",
+    isPrivate: "bool optional — default false (aliases: is_private, private)",
+    id: "string optional — upsert by id; auto-generated if omitted",
+    deleted: "bool optional — soft delete",
+    attachments: "JSON array optional — already-uploaded attachment metas",
+  },
+};
+
+app.get("/api/sessions/quick", (_req, res) => {
+  res.json(QUICK_SESSION_DOCS);
+});
+
+app.post("/api/sessions/quick", authRequired, (req, res) => {
+  const input = {
+    ...(req.query && typeof req.query === "object" ? req.query : {}),
+    ...(req.body && typeof req.body === "object" ? req.body : {}),
+  };
+
+  const startRaw = input.startedAt ?? input.started_at ?? input.start;
+  const endRaw = input.endedAt ?? input.ended_at ?? input.end;
+  const userProvidedStart =
+    startRaw != null && String(startRaw).trim() !== "";
+  const userProvidedEnd = endRaw != null && String(endRaw).trim() !== "";
+
+  let startedAt = parseOptionalIso(startRaw);
+  let endedAt = parseOptionalIso(endRaw);
+
+  if (userProvidedStart && !startedAt) {
+    return res.status(400).json(apiError(req, "invalid_time"));
+  }
+  if (userProvidedEnd && !endedAt) {
+    return res.status(400).json(apiError(req, "invalid_time"));
+  }
+
+  const minutesIn = parseOptionalNumber(
+    input.minutes ?? input.duration ?? input.mins
+  );
+  const roundsIn = parseOptionalNumber(input.rounds ?? input.round);
+
+  if (!endedAt) {
+    if (startedAt && minutesIn != null) {
+      endedAt = new Date(
+        Date.parse(startedAt) + Math.max(0, minutesIn) * 60000
+      ).toISOString();
+    } else {
+      endedAt = nowIso();
+    }
+  }
+
+  if (!startedAt) {
+    startedAt =
+      latestSessionEndIso(req.user.id) ||
+      (minutesIn != null
+        ? new Date(
+            Date.parse(endedAt) - Math.max(0, minutesIn) * 60000
+          ).toISOString()
+        : endedAt);
+  }
+
+  if (Date.parse(startedAt) > Date.parse(endedAt)) {
+    if (!userProvidedStart) {
+      startedAt = endedAt;
+    } else {
+      return res.status(400).json(apiError(req, "invalid_range"));
+    }
+  }
+
+  let minutes =
+    minutesIn != null
+      ? Math.max(0, Math.round(minutesIn))
+      : Math.max(
+          0,
+          Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 60000)
+        );
+  const rounds =
+    roundsIn != null ? Math.max(0, Math.round(roundsIn)) : minutes > 0 ? 1 : 0;
+
+  const note = String(
+    input.note ?? input.text ?? input.title ?? input.name ?? ""
+  ).trim();
+  const details = String(
+    input.details ?? input.detail ?? input.body ?? ""
+  );
+  const device = String(input.device ?? "Shortcuts").trim() || "Shortcuts";
+  const tags = parseTagsInput(input.tags ?? input.tag);
+  const isPrivate =
+    parseOptionalBool(input.isPrivate ?? input.is_private ?? input.private) ===
+    true;
+  const deleted =
+    parseOptionalBool(input.deleted) === true;
+  const id =
+    String(input.id || "").trim() ||
+    `sc_${crypto.randomBytes(10).toString("hex")}`;
+
+  let attachments = input.attachments;
+  if (typeof attachments === "string") {
+    try {
+      attachments = JSON.parse(attachments);
+    } catch {
+      attachments = [];
+    }
+  }
+
+  const stamp = nowIso();
+  const session = normalizeSession(
+    {
+      id,
+      note,
+      details,
+      tags,
+      attachments,
+      rounds,
+      minutes,
+      device,
+      startedAt,
+      endedAt,
+      updatedAt: stamp,
+      deleted,
+      isPrivate,
+    },
+    stamp
+  );
+  if (!session) {
+    return res.status(400).json(apiError(req, "server_error"));
+  }
+
+  upsertSessionRow(req.user.id, session);
+  const row = db
+    .prepare(`SELECT * FROM sessions WHERE user_id = ? AND id = ?`)
+    .get(req.user.id, session.id);
+
+  res.json({
+    ok: true,
+    session: row ? rowToSession(row) : rowToSession({ ...session, user_id: req.user.id }),
+    inferred: {
+      startedAt: !userProvidedStart,
+      endedAt: !userProvidedEnd,
+      minutes: minutesIn == null,
+      rounds: roundsIn == null,
+    },
+  });
 });
 
 app.get("/api/stats/summary", authRequired, (req, res) => {
