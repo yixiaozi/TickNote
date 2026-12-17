@@ -91,10 +91,25 @@ let lastFullPullAt = null;
 let uploadedAttachmentShas = new Set();
 /** How often startup/timer may force a full history pull to heal sync holes. */
 const FULL_PULL_EVERY_MS = 6 * 60 * 60 * 1000;
+/** Tray turns red when logged-in and no HTTP contact for this long. */
+const TRAY_STALE_CONTACT_MS = 60 * 1000;
 /** @type {string[]} */
 let dismissedGaps = [];
 /** @type {NodeJS.Timeout | null} */
 let syncTimer = null;
+/** @type {NodeJS.Timeout | null} */
+let trayContactTimer = null;
+/** Last HTTP response from the sync server (ms), not last data change. */
+/** @type {number | null} */
+let lastServerContactAt = null;
+/** @type {string} */
+let lastTrayCountdownLabel = "1:00";
+/** @type {boolean | null} */
+let trayIconIsStale = null;
+/** @type {import('electron').NativeImage | null} */
+let trayIconOk = null;
+/** @type {import('electron').NativeImage | null} */
+let trayIconStale = null;
 /** @type {BrowserWindow | null} */
 let aboutWindow = null;
 
@@ -102,6 +117,7 @@ const accountApi = createAccountClient(() => ({
   apiBase: syncApiBase,
   locale: appLocale,
   token: accountToken,
+  onServerContact: markServerContact,
 }));
 
 function detectPortableRoot() {
@@ -739,9 +755,11 @@ function logoutAccount() {
   lastSyncAt = null;
   lastPushAt = null;
   lastFullPullAt = null;
+  lastServerContactAt = null;
   uploadedAttachmentShas = new Set();
   saveSettings();
   refreshTrayMenu();
+  updateTrayPresentation();
   broadcastSettings();
 }
 
@@ -2719,24 +2737,109 @@ function createWindow() {
   });
 }
 
-function createTray() {
+function markServerContact() {
+  lastServerContactAt = Date.now();
+  updateTrayPresentation();
+}
+
+function formatContactAge(msAgo) {
+  if (!Number.isFinite(msAgo) || msAgo < 0) {
+    return t("tray.contact_never");
+  }
+  const sec = Math.floor(msAgo / 1000);
+  if (sec < 60) return t("tray.contact_line", { ago: t("tray.contact_seconds", { n: sec }) });
+  const min = Math.floor(sec / 60);
+  if (min < 60) return t("tray.contact_line", { ago: t("tray.contact_minutes", { n: min }) });
+  const hours = Math.floor(min / 60);
+  return t("tray.contact_line", { ago: t("tray.contact_hours", { n: hours }) });
+}
+
+function isTrayContactStale() {
+  if (!accountToken) return false;
+  if (lastServerContactAt == null) return true;
+  return Date.now() - lastServerContactAt >= TRAY_STALE_CONTACT_MS;
+}
+
+/** Recolor bright cyan/teal tray pixels toward red for stale contact. */
+function recolorTrayIconRed(src) {
+  if (!src || src.isEmpty()) return src;
+  const size = src.getSize();
+  const { width, height } = size;
+  const buf = Buffer.from(src.toBitmap());
+  // Electron bitmap is BGRA on Windows/macOS.
+  for (let i = 0; i + 3 < buf.length; i += 4) {
+    const b = buf[i];
+    const g = buf[i + 1];
+    const r = buf[i + 2];
+    const a = buf[i + 3];
+    if (a < 8) continue;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    // Keep near-black / near-white; retint cyan-ish glow (g+b high, r lower).
+    if (max < 40) continue;
+    if (r > 200 && g > 200 && b > 200) continue;
+    if (g + b > r + 30) {
+      const glow = Math.min(255, Math.round((g + b) / 2));
+      buf[i] = Math.round(glow * 0.25); // B
+      buf[i + 1] = Math.round(glow * 0.3); // G
+      buf[i + 2] = glow; // R
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width, height });
+}
+
+function loadTrayIcons() {
   const iconPath = path.join(__dirname, "assets", "tray.png");
   let icon = nativeImage.createFromPath(iconPath);
-
   if (icon.isEmpty()) {
     icon = nativeImage.createEmpty();
   }
-
+  icon = icon.resize({ width: 16, height: 16 });
   if (process.platform === "darwin") {
-    icon = icon.resize({ width: 16, height: 16 });
-    icon.setTemplateImage(true);
-  } else {
-    icon = icon.resize({ width: 16, height: 16 });
+    // Template images can't be recolored meaningfully; use normal icons.
+    icon.setTemplateImage(false);
   }
+  trayIconOk = icon;
+  trayIconStale = recolorTrayIconRed(icon);
+}
+
+function updateTrayPresentation() {
+  if (!tray) return;
+  const label = lastTrayCountdownLabel || "1:00";
+  const contactText =
+    lastServerContactAt == null
+      ? t("tray.contact_never")
+      : formatContactAge(Date.now() - lastServerContactAt);
+  // Windows tray tooltips support a second line via \n.
+  tray.setToolTip(`TickNote — ${label}\n${contactText}`);
+
+  const stale = isTrayContactStale();
+  if (trayIconIsStale !== stale) {
+    trayIconIsStale = stale;
+    const img = stale ? trayIconStale : trayIconOk;
+    if (img && !img.isEmpty()) {
+      tray.setImage(img);
+    }
+  }
+}
+
+function startTrayContactTimer() {
+  if (trayContactTimer) clearInterval(trayContactTimer);
+  trayContactTimer = setInterval(() => {
+    updateTrayPresentation();
+  }, 1000);
+}
+
+function createTray() {
+  loadTrayIcons();
+  const icon = trayIconOk || nativeImage.createEmpty();
 
   tray = new Tray(icon);
-  tray.setToolTip("TickNote — 1:00");
+  trayIconIsStale = false;
+  lastTrayCountdownLabel = "1:00";
+  updateTrayPresentation();
   refreshTrayMenu();
+  startTrayContactTimer();
 
   tray.on("click", () => {
     if (!mainWindow) return;
@@ -2761,9 +2864,10 @@ function createTray() {
 }
 
 ipcMain.on("countdown:tick", (_event, label) => {
-  if (tray && typeof label === "string") {
-    tray.setToolTip(`TickNote — ${label}`);
+  if (typeof label === "string") {
+    lastTrayCountdownLabel = label;
   }
+  updateTrayPresentation();
 });
 
 ipcMain.handle("countdown:get-tick-sound", () => tickSoundEnabled);

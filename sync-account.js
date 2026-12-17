@@ -2,7 +2,22 @@ const { net } = require("electron");
 
 const DEFAULT_API_BASE = "https://timeline.wangyang.wiki";
 
-function requestJson(baseUrl, method, pathName, { token, body, locale } = {}) {
+function notifyContact(onServerContact) {
+  if (typeof onServerContact === "function") {
+    try {
+      onServerContact();
+    } catch {
+      // ignore UI hooks
+    }
+  }
+}
+
+function requestJson(
+  baseUrl,
+  method,
+  pathName,
+  { token, body, locale, onServerContact } = {}
+) {
   const url = new URL(pathName, baseUrl.replace(/\/$/, "/") );
   return new Promise((resolve, reject) => {
     const req = net.request({
@@ -15,6 +30,8 @@ function requestJson(baseUrl, method, pathName, { token, body, locale } = {}) {
 
     let raw = "";
     req.on("response", (res) => {
+      // Any HTTP response counts as "talked to server" (not only data sync success).
+      notifyContact(onServerContact);
       res.on("data", (chunk) => {
         raw += chunk.toString();
       });
@@ -50,7 +67,7 @@ function requestBinary(
   baseUrl,
   method,
   pathName,
-  { token, body, headers = {}, locale } = {}
+  { token, body, headers = {}, locale, onServerContact } = {}
 ) {
   const url = new URL(pathName, baseUrl.replace(/\/$/, "/"));
   return new Promise((resolve, reject) => {
@@ -66,6 +83,7 @@ function requestBinary(
 
     const chunks = [];
     req.on("response", (res) => {
+      notifyContact(onServerContact);
       res.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
       res.on("end", () => {
         const buffer = Buffer.concat(chunks);
@@ -93,11 +111,12 @@ function requestBinary(
 
 function createAccountClient(getState) {
   async function api(method, pathName, options = {}) {
-    const { apiBase, token, locale } = getState();
+    const { apiBase, token, locale, onServerContact } = getState();
     return requestJson(apiBase || DEFAULT_API_BASE, method, pathName, {
       token: options.withAuth === false ? null : token,
       body: options.body,
       locale: locale || "en",
+      onServerContact,
     });
   }
 
@@ -137,7 +156,7 @@ function createAccountClient(getState) {
         .trim()
         .toLowerCase();
       if (!/^[a-f0-9]{64}$/.test(hash)) return false;
-      const { apiBase, token, locale } = getState();
+      const { apiBase, token, locale, onServerContact } = getState();
       const url = new URL(
         `/api/attachments/${encodeURIComponent(hash)}`,
         (apiBase || DEFAULT_API_BASE).replace(/\/$/, "/")
@@ -147,6 +166,7 @@ function createAccountClient(getState) {
         if (token) req.setHeader("Authorization", `Bearer ${token}`);
         if (locale) req.setHeader("X-TickNote-Locale", locale || "en");
         req.on("response", (res) => {
+          notifyContact(onServerContact);
           res.on("data", () => {});
           res.on("end", () => {
             resolve(res.statusCode >= 200 && res.statusCode < 300);
@@ -157,7 +177,7 @@ function createAccountClient(getState) {
       });
     },
     async uploadAttachment(buffer, { name, mime } = {}) {
-      const { apiBase, token, locale } = getState();
+      const { apiBase, token, locale, onServerContact } = getState();
       const result = await requestBinary(
         apiBase || DEFAULT_API_BASE,
         "POST",
@@ -165,6 +185,7 @@ function createAccountClient(getState) {
         {
           token,
           locale: locale || "en",
+          onServerContact,
           body: buffer,
           headers: {
             "Content-Type": "application/octet-stream",
@@ -180,13 +201,13 @@ function createAccountClient(getState) {
       }
     },
     async downloadAttachment(sha256, name) {
-      const { apiBase, token, locale } = getState();
+      const { apiBase, token, locale, onServerContact } = getState();
       const q = name ? `?name=${encodeURIComponent(name)}` : "";
       const result = await requestBinary(
         apiBase || DEFAULT_API_BASE,
         "GET",
         `/api/attachments/${encodeURIComponent(sha256)}${q}`,
-        { token, locale: locale || "en" }
+        { token, locale: locale || "en", onServerContact }
       );
       return result.buffer;
     },

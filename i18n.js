@@ -50,6 +50,11 @@
       "main.details_placeholder": "Detailed note…",
       "main.details_title": "Ctrl+Enter / Alt+Enter ends this round",
       "main.tray_label": "{time} · R{loops}",
+      "tray.contact_line": "Comm {ago}",
+      "tray.contact_never": "Comm —",
+      "tray.contact_seconds": "{n}s",
+      "tray.contact_minutes": "{n}m",
+      "tray.contact_hours": "{n}h",
 
       "stats.title": "TickNote Stats",
       "stats.heading": "Time stats",
@@ -307,6 +312,11 @@
       "main.details_placeholder": "详细备注…",
       "main.details_title": "Ctrl+Enter / Alt+Enter 结束本轮",
       "main.tray_label": "{time} · 第{loops}轮",
+      "tray.contact_line": "通信 {ago}",
+      "tray.contact_never": "通信 —",
+      "tray.contact_seconds": "{n}s",
+      "tray.contact_minutes": "{n}m",
+      "tray.contact_hours": "{n}h",
 
       "stats.title": "TickNote 统计",
       "stats.heading": "时间统计",
