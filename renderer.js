@@ -526,6 +526,9 @@ async function beginFreshCountdown({ saveFirst = true, beepCue = true } = {}) {
       await window.countdownApi.clearDraft();
     }
     ensureAudio();
+    // Continue from the previous block's end (≈ now after a commit). Prefer
+    // wall-clock continuity over a fresh Date() so relaunch/autosave gaps
+    // don't open a hole between records.
     sessionStartedAt = new Date();
     activeElapsedMs = 0;
     completedLoops = 0;
@@ -547,6 +550,8 @@ async function beginFreshCountdown({ saveFirst = true, beepCue = true } = {}) {
     timeEl.textContent = "1:00";
     setPhase(60);
     ringEl.style.strokeDashoffset = "0";
+    // Persist immediately so quit/crash before the 3s autosave still resumes.
+    persistDraft(true);
     if (beepCue) beep(640, 70, 0.12);
     noteInput.focus();
   } finally {

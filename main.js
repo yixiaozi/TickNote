@@ -2155,42 +2155,64 @@ function draftOverlapsSessions(draft, sessions) {
   return false;
 }
 
-/**
- * After pull/launch: if history ended after the open draft started, the wall-clock
- * 「第N轮」is inflated (e.g. 714). Clip draft.startedAt to the latest record end
- * so rounds recount from the newest timeline edge.
- * @returns {object|null} updated draft, or null when unchanged / no draft
- */
-function rebaseDraftAgainstSessions(sessions = loadSessions()) {
-  const draft = loadDraft();
-  if (!draft?.startedAt) return null;
-  const startMs = new Date(draft.startedAt).getTime();
-  if (!Number.isFinite(startMs)) return null;
-  const now = Date.now();
-
+/** Latest non-deleted session end (ms), or 0. */
+function latestSessionEndMs(sessions = loadSessions()) {
   let latestEnd = 0;
+  const now = Date.now();
   for (const session of sessions || []) {
     if (!session || session.deleted) continue;
     const { start, end } = sessionRangeMs(session);
     const s1 = Math.max(start, end);
-    // A completed record that finishes after the draft began supersedes that clock.
-    if (Number.isFinite(s1) && s1 > startMs && s1 <= now + 2000) {
-      if (s1 > latestEnd) latestEnd = s1;
+    // Ignore absurd future ends (clock skew); allow a couple seconds of slack.
+    if (Number.isFinite(s1) && s1 <= now + 2000 && s1 > latestEnd) {
+      latestEnd = s1;
     }
   }
-  if (!latestEnd || latestEnd <= startMs) return null;
+  return latestEnd;
+}
 
-  const elapsed = Math.max(0, now - latestEnd);
+function draftClockFromAnchor(anchorMs, now = Date.now(), base = null) {
+  const elapsed = Math.max(0, now - anchorMs);
   const rounds = Math.floor(elapsed / 60_000);
   const minutes = Math.round((elapsed / 60_000) * 10) / 10;
-  const next = {
-    ...draft,
-    startedAt: new Date(latestEnd).toISOString(),
-    endedAt: new Date(now).toISOString(),
-    updatedAt: new Date(now).toISOString(),
+  return {
+    note: base?.note || t("common.unnamed"),
+    details: normalizeDetails(base?.details),
+    attachments: normalizeAttachments(base?.attachments),
+    tags: normalizeTagList(base?.tags),
     rounds,
     minutes,
+    startedAt: new Date(anchorMs).toISOString(),
+    endedAt: new Date(now).toISOString(),
+    updatedAt: new Date(now).toISOString(),
   };
+}
+
+/**
+ * After pull/launch: keep the open draft anchored to the latest record end.
+ * - No draft → seed a blank one from that end (fill the idle gap).
+ * - Draft started earlier than history end → clip forward (avoid inflated rounds).
+ * - Draft started later than history end → clip backward (resume from last block).
+ * @returns {object|null} updated draft, or null when unchanged
+ */
+function rebaseDraftAgainstSessions(sessions = loadSessions()) {
+  const now = Date.now();
+  const latestEnd = latestSessionEndMs(sessions);
+  if (!latestEnd || now - latestEnd > DRAFT_RESUME_MAX_MS) return null;
+
+  const draft = loadDraft();
+  if (!draft?.startedAt) {
+    const seeded = draftClockFromAnchor(latestEnd, now);
+    saveDraft(seeded);
+    return seeded;
+  }
+
+  const startMs = new Date(draft.startedAt).getTime();
+  if (!Number.isFinite(startMs)) return null;
+  // Already flush with the timeline edge (≤1s jitter).
+  if (Math.abs(startMs - latestEnd) <= 1000) return null;
+
+  const next = draftClockFromAnchor(latestEnd, now, draft);
   saveDraft(next);
   return next;
 }
