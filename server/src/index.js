@@ -1264,11 +1264,14 @@ app.post("/api/sync/push", authRequired, (req, res) => {
 
 app.get("/api/sync/pull", authRequired, (req, res) => {
   const since = String(req.query.since || "").trim();
+  // Use >= so the previous response's serverTime boundary is not skipped
+  // (SELECT then nowIso() can leave rows with updated_at in that gap).
+  // Clients merge by id, so re-fetching the boundary is safe.
   const rows = since
     ? db
         .prepare(
           `SELECT * FROM sessions
-           WHERE user_id = ? AND updated_at > ?
+           WHERE user_id = ? AND updated_at >= ?
            ORDER BY updated_at ASC`
         )
         .all(req.user.id, since)

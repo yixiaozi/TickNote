@@ -83,9 +83,14 @@ let lastSyncAt = null;
 /** Cursor for dirty push — only sessions newer than this stamp are uploaded. */
 /** @type {string | null} */
 let lastPushAt = null;
+/** Last successful full (non-incremental) pull — used to heal missed rows. */
+/** @type {string | null} */
+let lastFullPullAt = null;
 /** Attachment shas already known present on the server (skip re-upload). */
 /** @type {Set<string>} */
 let uploadedAttachmentShas = new Set();
+/** How often startup/timer may force a full history pull to heal sync holes. */
+const FULL_PULL_EVERY_MS = 6 * 60 * 60 * 1000;
 /** @type {string[]} */
 let dismissedGaps = [];
 /** @type {NodeJS.Timeout | null} */
@@ -363,6 +368,9 @@ function loadSettings() {
   if (typeof data.lastPushAt === "string") {
     lastPushAt = data.lastPushAt;
   }
+  if (typeof data.lastFullPullAt === "string") {
+    lastFullPullAt = data.lastFullPullAt;
+  }
   if (Array.isArray(data.uploadedAttachmentShas)) {
     uploadedAttachmentShas = new Set(
       data.uploadedAttachmentShas
@@ -443,6 +451,7 @@ function saveSettings() {
       syncApiBase,
       lastSyncAt,
       lastPushAt,
+      lastFullPullAt,
       uploadedAttachmentShas: [...uploadedAttachmentShas].slice(-20000),
       mcpEnabled,
       mcpPort,
@@ -729,10 +738,19 @@ function logoutAccount() {
   accountUsername = "";
   lastSyncAt = null;
   lastPushAt = null;
+  lastFullPullAt = null;
   uploadedAttachmentShas = new Set();
   saveSettings();
   refreshTrayMenu();
   broadcastSettings();
+}
+
+function shouldFullPull() {
+  if (!lastSyncAt) return true;
+  if (!lastFullPullAt) return true;
+  const t = new Date(lastFullPullAt).getTime();
+  if (!Number.isFinite(t)) return true;
+  return Date.now() - t >= FULL_PULL_EVERY_MS;
 }
 
 function rememberUploadedAttachment(sha256) {
@@ -878,6 +896,8 @@ async function pullRemoteSessions({ full = false } = {}) {
   const localBefore = loadSessions();
   // Incremental pull includes tombstones (deleted=1). Full pull from the
   // current server only returns live rows — prefer since so peer deletes stick.
+  // Periodically force full=true: incremental cursors can permanently skip
+  // rows written in the SELECT→serverTime race, or never seen by this device.
   const since = !full && lastSyncAt ? lastSyncAt : null;
   const payload = await accountApi.pull(since || undefined);
   const incoming = payload.sessions || [];
@@ -892,6 +912,9 @@ async function pullRemoteSessions({ full = false } = {}) {
   saveSessions(adjacent.sessions);
   broadcastSessions(adjacent.sessions);
   lastSyncAt = payload.serverTime || new Date().toISOString();
+  if (full || !since) {
+    lastFullPullAt = lastSyncAt;
+  }
   // Remote rows (and their attachment shas) are already on the server.
   rememberAttachmentsFromSessions(incoming);
   saveSettings();
@@ -957,15 +980,16 @@ async function syncNow({
   }
 
   const run = async () => {
+    const doFull = Boolean(fullPull) || shouldFullPull();
     if (preferPushFirst) {
       // Local edit/add: publish first so the next pull cannot replay an older
       // cloud copy and make the new row vanish for a few seconds.
       await pushLocalSessions();
-      await pullRemoteSessions({ full: fullPull });
+      await pullRemoteSessions({ full: doFull });
       // Second pass only sends rows dirtied by merge / adjacent collapse.
       await pushLocalSessions();
     } else {
-      await pullRemoteSessions({ full: fullPull });
+      await pullRemoteSessions({ full: doFull });
       await pushLocalSessions();
     }
     try {
@@ -3289,8 +3313,8 @@ if (!gotLock) {
     });
 
     if (accountToken) {
-      // Incremental by default; first login (no lastSyncAt) still full-pulls.
-      syncNow({ quiet: true })
+      // Incremental by default; heal with a full pull when due / never done.
+      syncNow({ quiet: true, fullPull: shouldFullPull() })
         .then(() => {
           const rebased = rebaseDraftAgainstSessions();
           if (rebased) sendToRenderer("countdown:rebase-draft", rebased);
