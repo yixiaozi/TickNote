@@ -2226,7 +2226,10 @@ function openStatsWindow() {
   if (statsWindow && !statsWindow.isDestroyed()) {
     statsWindow.show();
     statsWindow.focus();
-    statsWindow.webContents.send("stats:data", loadSessions());
+    statsWindow.webContents.send(
+      "stats:data",
+      visibleSessions(loadSessions())
+    );
     applyStatsWindowPrefs();
     return;
   }
@@ -2284,7 +2287,11 @@ function openStatsWindow() {
 
   statsWindow.webContents.on("did-finish-load", () => {
     lastBroadcastFingerprint = "";
-    statsWindow?.webContents.send("stats:data", loadSessions());
+    // Never paint deleted tombstones — they flash then vanish after sync.
+    statsWindow?.webContents.send(
+      "stats:data",
+      visibleSessions(loadSessions())
+    );
     applyStatsWindowPrefs();
   });
 
