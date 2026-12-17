@@ -1188,12 +1188,13 @@ button {
   padding: 0;
 }
 
-/* 一天里的每条记录：左侧时间块 + 右侧内容，轻盈分隔线 */
+/* 一天里的每条记录：左侧开始/结束/时长，右侧标题与属性 */
 .entry {
   display: grid;
-  grid-template-columns: 54px 1fr;
+  grid-template-columns: 64px 1fr;
   gap: 12px;
   padding: 11px 15px 12px;
+  align-items: start;
 }
 
 .entry + .entry {
@@ -1221,12 +1222,24 @@ button {
   letter-spacing: 0.01em;
   color: var(--accent-ink);
   font-variant-numeric: tabular-nums;
+}
+
+.entry-time .t1,
+.entry-time .t2 {
   white-space: nowrap;
 }
 
 .entry-time .t2 {
-  color: var(--muted-2);
+  color: var(--muted);
   font-size: 11px;
+}
+
+.entry-time .t-overnight {
+  margin-top: 2px;
+  color: var(--muted-2);
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: normal;
 }
 
 .entry-body {
@@ -1292,21 +1305,19 @@ button {
   white-space: nowrap;
 }
 
-/* 每条记录的时长：贴在这一条头部右侧的小徽标（和左侧时间同一行的右端）。
-   用 float 而不是绝对定位，长备注会自动绕开它，窄屏也不会压到文字上。 */
+/* 时长：叠在开始/结束时刻下方 */
 .entry-dur {
-  float: right;
-  margin: 2px 0 2px 10px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--chip-bg);
-  color: var(--ink-2);
-  font-size: 11px;
-  line-height: 1.55;
-  letter-spacing: 0.01em;
+  margin: 3px 0 0;
+  padding: 0;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.3;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  max-width: 100%;
+  font-weight: 500;
+  white-space: normal;
+  word-break: keep-all;
 }
 
 .chip {

@@ -378,38 +378,36 @@ body.sheet-open .m-fab {
   z-index: 40;
   background: rgba(20, 16, 12, 0.42);
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: 16px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
 }
 
 .m-sheet {
-  width: min(560px, 100%);
-  max-height: min(92dvh, 920px);
+  width: min(420px, 100%);
+  max-height: min(86dvh, 720px);
   overflow: auto;
   background: var(--card);
-  border-radius: 20px 20px 0 0;
-  padding: 8px 16px calc(16px + var(--safe-b));
+  border-radius: 18px;
+  padding: 14px 16px 16px;
   box-shadow: var(--shadow);
-  animation: m-sheet-up 0.22s ease;
+  animation: m-sheet-in 0.2s ease;
 }
 
-@keyframes m-sheet-up {
+@keyframes m-sheet-in {
   from {
-    transform: translateY(24px);
+    transform: translateY(10px) scale(0.98);
     opacity: 0.6;
   }
   to {
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
     opacity: 1;
   }
 }
 
 .m-sheet-grab {
-  width: 42px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--line);
-  margin: 4px auto 10px;
+  display: none;
 }
 
 .m-sheet-head {
@@ -429,13 +427,13 @@ body.sheet-open .m-fab {
 .m-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .m-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   font-size: 13px;
   font-weight: 650;
   color: var(--muted);
@@ -446,12 +444,12 @@ body.sheet-open .m-fab {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 12px 14px;
+  padding: 11px 13px;
   font: inherit;
   font-weight: 500;
   color: var(--ink);
   background: var(--bg);
-  min-height: 48px;
+  min-height: 44px;
 }
 
 .m-field input:focus,
@@ -462,18 +460,77 @@ body.sheet-open .m-fab {
 }
 
 .m-field textarea {
-  min-height: 88px;
+  min-height: 64px;
   resize: vertical;
 }
 
-.m-time-row {
-  display: grid;
-  grid-template-columns: 1.2fr 0.8fr;
+.m-range-block {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 70%, var(--card));
 }
 
-.m-time-row input {
+.m-inline-field {
+  display: grid;
+  grid-template-columns: 42px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.m-time-only {
+  width: 100%;
+  min-height: 42px;
   min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.m-time-only:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.m-dur-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding-top: 2px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.m-dur-line strong {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.m-time-hint {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .m-check {

@@ -20,7 +20,9 @@
   const fStartTime = document.getElementById("fStartTime");
   const fEndDate = document.getElementById("fEndDate");
   const fEndTime = document.getElementById("fEndTime");
+  const overnightHint = document.getElementById("overnightHint");
   const fMinutes = document.getElementById("fMinutes");
+  const fMinutesDisplay = document.getElementById("fMinutesDisplay");
   const fPrivate = document.getElementById("fPrivate");
   const langBtn = document.getElementById("langBtn");
   const themeBtn = document.getElementById("themeBtn");
@@ -180,20 +182,9 @@
     if (fStartTime) fStartTime.value = startParts.time;
     if (fEndDate) fEndDate.value = endParts.date;
     if (fEndTime) fEndTime.value = endParts.time;
-    if (fMinutes) {
-      fMinutes.value =
-        session?.minutes != null
-          ? String(session.minutes)
-          : String(
-              Math.max(
-                0.1,
-                Math.round(
-                  ((Date.parse(endIso) - Date.parse(startIso)) / 60000) * 10
-                ) / 10
-              )
-            );
-    }
     if (fPrivate) fPrivate.checked = Boolean(session?.isPrivate);
+    // 时长只读：一律由起止时刻推算，避免与开始/结束矛盾（如截图里的 166）
+    syncMinutesFromRange();
 
     sheetOverlay?.classList.remove("hidden");
     sheetOverlay?.setAttribute("aria-hidden", "false");
@@ -214,30 +205,76 @@
     if (formStatus) formStatus.textContent = "";
   }
 
-  function syncMinutesFromRange() {
+  /** Keep hidden dates in sync: same day by default; if end clock is earlier, roll to next day. */
+  function syncHiddenDatesFromTimes() {
+    if (!fStartDate || !fEndDate || !fStartTime || !fEndTime) return;
+    if (!fStartDate.value) {
+      fStartDate.value = activeDay || dayKeyFromDate(new Date());
+    }
+    const startTime = fStartTime.value;
+    const endTime = fEndTime.value;
+    if (!startTime || !endTime) {
+      if (!fEndDate.value) fEndDate.value = fStartDate.value;
+      paintOvernightHint();
+      return;
+    }
+    fEndDate.value =
+      endTime < startTime ? shiftDay(fStartDate.value, 1) : fStartDate.value;
+    paintOvernightHint();
+  }
+
+  function paintOvernightHint() {
+    if (!overnightHint) return;
+    const cross =
+      fStartDate?.value &&
+      fEndDate?.value &&
+      fStartDate.value !== fEndDate.value;
+    if (!cross) {
+      overnightHint.hidden = true;
+      overnightHint.textContent = "";
+      return;
+    }
+    overnightHint.hidden = false;
+    overnightHint.textContent = t("mobile.overnight_hint");
+  }
+
+  function computedMinutes() {
+    syncHiddenDatesFromTimes();
     const started = fromLocalDateParts(fStartDate?.value, fStartTime?.value);
     const ended = fromLocalDateParts(fEndDate?.value, fEndTime?.value);
-    if (!started || !ended || !fMinutes) return;
+    if (!started || !ended) return null;
     const mins =
       Math.round(((Date.parse(ended) - Date.parse(started)) / 60000) * 10) / 10;
-    if (Number.isFinite(mins) && mins >= 0) fMinutes.value = String(mins);
+    return Number.isFinite(mins) && mins >= 0 ? mins : null;
+  }
+
+  function syncMinutesFromRange() {
+    const mins = computedMinutes();
+    if (mins == null) {
+      if (fMinutes) fMinutes.value = "";
+      if (fMinutesDisplay) fMinutesDisplay.textContent = "—";
+      return;
+    }
+    if (fMinutes) fMinutes.value = String(mins);
+    if (fMinutesDisplay) {
+      fMinutesDisplay.textContent = formatDuration(mins);
+    }
   }
 
   function buildPayload(existing) {
+    syncHiddenDatesFromTimes();
     const startedAt = fromLocalDateParts(fStartDate?.value, fStartTime?.value);
     const endedAt = fromLocalDateParts(fEndDate?.value, fEndTime?.value);
     if (!startedAt || !endedAt) throw new Error(t("mobile.invalid_time"));
     if (Date.parse(endedAt) < Date.parse(startedAt)) {
       throw new Error(t("mobile.invalid_range"));
     }
-    const minutesRaw = Number(fMinutes?.value);
-    const minutes = Number.isFinite(minutesRaw)
-      ? Math.max(0, Math.round(minutesRaw * 10) / 10)
-      : Math.max(
-          0,
-          Math.round(((Date.parse(endedAt) - Date.parse(startedAt)) / 60000) * 10) /
-            10
-        );
+    const minutes = Math.max(
+      0,
+      Math.round(((Date.parse(endedAt) - Date.parse(startedAt)) / 60000) * 10) / 10
+    );
+    if (fMinutes) fMinutes.value = String(minutes);
+    if (fMinutesDisplay) fMinutesDisplay.textContent = formatDuration(minutes);
     const note = (fNote?.value || "").trim() || t("common.unnamed");
     return {
       ...(existing || {}),
@@ -420,8 +457,9 @@
   deleteBtn?.addEventListener("click", () => {
     deleteBlock().catch(() => {});
   });
-  [fStartDate, fStartTime, fEndDate, fEndTime].forEach((el) => {
+  [fStartTime, fEndTime].forEach((el) => {
     el?.addEventListener("change", syncMinutesFromRange);
+    el?.addEventListener("input", syncMinutesFromRange);
   });
 
   // Keep focused fields visible above the iOS keyboard inside the sheet.
