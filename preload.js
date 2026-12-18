@@ -15,6 +15,17 @@ contextBridge.exposeInMainWorld("countdownApi", {
     ipcRenderer.on("countdown:tick-sound", listener);
     return () => ipcRenderer.removeListener("countdown:tick-sound", listener);
   },
+  getAlertCueEnabled() {
+    return ipcRenderer.invoke("countdown:get-alert-cue");
+  },
+  setAlertCueEnabled(enabled) {
+    return ipcRenderer.invoke("countdown:set-alert-cue", Boolean(enabled));
+  },
+  onAlertCueChange(callback) {
+    const listener = (_event, enabled) => callback(Boolean(enabled));
+    ipcRenderer.on("countdown:alert-cue", listener);
+    return () => ipcRenderer.removeListener("countdown:alert-cue", listener);
+  },
   onReset(callback) {
     const listener = () => callback();
     ipcRenderer.on("countdown:reset", listener);

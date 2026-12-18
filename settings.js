@@ -29,6 +29,8 @@ const mcpRevokeBtn = document.getElementById("mcpRevokeBtn");
 const mcpCopyBtn = document.getElementById("mcpCopyBtn");
 const mcpMsg = document.getElementById("mcpMsg");
 const localeSelect = document.getElementById("localeSelect");
+const tickSoundEnabledInput = document.getElementById("tickSoundEnabled");
+const alertCueEnabledInput = document.getElementById("alertCueEnabled");
 
 let latestMcpToken = "";
 /** @type {any} */
@@ -94,6 +96,12 @@ function applySettings(data) {
   dataDirLabel.textContent = data.dataDir || t("common.dash");
   if (localeSelect && data.locale) {
     localeSelect.value = getLocale();
+  }
+  if (tickSoundEnabledInput) {
+    tickSoundEnabledInput.checked = data.tickSoundEnabled !== false;
+  }
+  if (alertCueEnabledInput) {
+    alertCueEnabledInput.checked = data.alertCueEnabled !== false;
   }
 
   const loggedIn = Boolean(data.accountUsername);
@@ -211,6 +219,23 @@ localeSelect?.addEventListener("change", async () => {
   } catch (err) {
     showMsg(saveMsg, err.message || String(err), true);
   }
+});
+
+async function saveSoundToggle(patch) {
+  try {
+    const data = await window.settingsApi.save(patch);
+    hydrateFromSettings(data);
+  } catch (err) {
+    showMsg(saveMsg, err.message || String(err), true);
+  }
+}
+
+tickSoundEnabledInput?.addEventListener("change", () => {
+  saveSoundToggle({ tickSoundEnabled: Boolean(tickSoundEnabledInput.checked) });
+});
+
+alertCueEnabledInput?.addEventListener("change", () => {
+  saveSoundToggle({ alertCueEnabled: Boolean(alertCueEnabledInput.checked) });
 });
 
 loginBtn.addEventListener("click", async () => {

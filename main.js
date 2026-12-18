@@ -58,6 +58,8 @@ let settingsWindow = null;
 /** @type {Tray | null} */
 let tray = null;
 let tickSoundEnabled = true;
+/** Last 3-2-1 and end-of-minute beeps. Independent of per-second ticks. */
+let alertCueEnabled = true;
 /** @type {string} */
 let dataDir = "";
 /** @type {string} */
@@ -364,6 +366,9 @@ function loadSettings() {
   if (typeof data.tickSoundEnabled === "boolean") {
     tickSoundEnabled = data.tickSoundEnabled;
   }
+  if (typeof data.alertCueEnabled === "boolean") {
+    alertCueEnabled = data.alertCueEnabled;
+  }
   if (typeof data.machineName === "string" && data.machineName.trim()) {
     machineName = data.machineName.trim();
   } else {
@@ -461,6 +466,7 @@ function saveSettings() {
   try {
     writeJson(SETTINGS_PATH(), {
       tickSoundEnabled,
+      alertCueEnabled,
       machineName: machineName || defaultMachineName(),
       accountToken,
       accountUsername,
@@ -860,6 +866,8 @@ function getSettingsPayload() {
     mcpLastError,
     locale: appLocale || "en",
     mcpUrl: mcpStatus.url || `http://127.0.0.1:${mcpPort}/mcp`,
+    tickSoundEnabled,
+    alertCueEnabled,
   };
 }
 
@@ -2596,6 +2604,19 @@ function buildTrayMenu() {
         tickSoundEnabled = item.checked;
         saveSettings();
         sendToRenderer("countdown:tick-sound", tickSoundEnabled);
+        broadcastSettings();
+      },
+    },
+    {
+      label: t("tray.alert_cue"),
+      icon: icons.sound(),
+      type: "checkbox",
+      checked: alertCueEnabled,
+      click: (item) => {
+        alertCueEnabled = item.checked;
+        saveSettings();
+        sendToRenderer("countdown:alert-cue", alertCueEnabled);
+        broadcastSettings();
       },
     },
     {
@@ -2732,6 +2753,7 @@ function createWindow() {
 
   mainWindow.webContents.on("did-finish-load", () => {
     sendToRenderer("countdown:tick-sound", tickSoundEnabled);
+    sendToRenderer("countdown:alert-cue", alertCueEnabled);
   });
 
   mainWindow.once("ready-to-show", () => {
@@ -2899,7 +2921,19 @@ ipcMain.handle("countdown:set-tick-sound", (_event, enabled) => {
   saveSettings();
   refreshTrayMenu();
   sendToRenderer("countdown:tick-sound", tickSoundEnabled);
+  broadcastSettings();
   return tickSoundEnabled;
+});
+
+ipcMain.handle("countdown:get-alert-cue", () => alertCueEnabled);
+
+ipcMain.handle("countdown:set-alert-cue", (_event, enabled) => {
+  alertCueEnabled = Boolean(enabled);
+  saveSettings();
+  refreshTrayMenu();
+  sendToRenderer("countdown:alert-cue", alertCueEnabled);
+  broadcastSettings();
+  return alertCueEnabled;
 });
 
 ipcMain.on("countdown:resize-height", (_event, contentHeight) => {
@@ -3283,6 +3317,15 @@ ipcMain.handle("settings:save", async (_event, patch) => {
       setLocale(appLocale);
       broadcastLocale();
     }
+  }
+
+  if (typeof patch.tickSoundEnabled === "boolean") {
+    tickSoundEnabled = patch.tickSoundEnabled;
+    sendToRenderer("countdown:tick-sound", tickSoundEnabled);
+  }
+  if (typeof patch.alertCueEnabled === "boolean") {
+    alertCueEnabled = patch.alertCueEnabled;
+    sendToRenderer("countdown:alert-cue", alertCueEnabled);
   }
 
   saveSettings();

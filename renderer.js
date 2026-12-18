@@ -30,6 +30,7 @@ let lastDisplaySec = -1;
 let lastCompletedLoops = -1;
 let zeroHoldUntil = 0;
 let tickSoundEnabled = true;
+let alertCueEnabled = true;
 let resetting = false;
 let lastDraftSaveAt = 0;
 /** @type {Array<{id:string,name:string,mime:string,size:number,sha256:string,createdAt:string}>} */
@@ -102,6 +103,7 @@ function setPhase(remainingSec) {
 }
 
 function playAlertCue(remainingSec) {
+  if (!alertCueEnabled) return;
   if (remainingSec === 3) beep(660, 120, 0.18);
   else if (remainingSec === 2) beep(740, 120, 0.2);
   else if (remainingSec === 1) beep(880, 140, 0.24);
@@ -858,6 +860,13 @@ if (window.countdownApi?.onTickSoundChange) {
   });
 }
 
+if (window.countdownApi?.onAlertCueChange) {
+  window.countdownApi.onAlertCueChange((enabled) => {
+    alertCueEnabled = Boolean(enabled);
+    if (enabled) ensureAudio();
+  });
+}
+
 if (window.countdownApi?.onLocaleChange) {
   window.countdownApi.onLocaleChange((locale) => applyLocale(locale));
 }
@@ -875,6 +884,12 @@ if (window.countdownApi?.getTickSoundEnabled) {
   });
 } else {
   renderTickButton();
+}
+
+if (window.countdownApi?.getAlertCueEnabled) {
+  window.countdownApi.getAlertCueEnabled().then((enabled) => {
+    alertCueEnabled = Boolean(enabled);
+  });
 }
 
 document.addEventListener(

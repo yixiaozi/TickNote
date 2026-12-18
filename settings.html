@@ -164,6 +164,41 @@
         <article class="card">
           <header class="card-head">
             <div>
+              <h2 data-i18n="settings.sound">Sounds</h2>
+              <p class="card-desc" data-i18n="settings.sound_desc">
+                Tick and end-of-minute cues are independent
+              </p>
+            </div>
+          </header>
+          <label class="switch-row">
+            <div>
+              <strong data-i18n="settings.tick_enable">Tick every second</strong>
+              <span class="field-hint" data-i18n="settings.tick_hint"
+                >Quiet clicks while the countdown runs</span
+              >
+            </div>
+            <span class="switch">
+              <input id="tickSoundEnabled" type="checkbox" />
+              <span class="slider"></span>
+            </span>
+          </label>
+          <label class="switch-row">
+            <div>
+              <strong data-i18n="settings.alert_enable">Last-seconds chime</strong>
+              <span class="field-hint" data-i18n="settings.alert_hint"
+                >Beeps in the final 3 seconds and at minute end</span
+              >
+            </div>
+            <span class="switch">
+              <input id="alertCueEnabled" type="checkbox" />
+              <span class="slider"></span>
+            </span>
+          </label>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div>
               <h2 data-i18n="settings.machine">Machine ID</h2>
               <p class="card-desc" data-i18n="settings.machine_desc">
                 Tells which computer wrote a note
