@@ -949,7 +949,7 @@
   function renderStats() {
     var sum = state.summary || {};
     var extra = buildContentStats(state.sessions);
-    var devices = showPublicDevices() ? (sum.devices || []).slice(0, 6) : [];
+    var devices = showPublicDevices() ? (sum.devices || []).slice() : [];
     var total = Number(sum.totalMinutes) || 0;
     var max = devices.reduce(function (m, d) {
       return Math.max(m, Number(d.minutes) || 0);
@@ -1127,15 +1127,19 @@
     return "";
   }
 
-  // 不动页面滚动的情况下，给页面加个页面级的日期锚点（方便分享 / 刷新）
-  function updateHash(key) {
-    var next = key ? "#day-" + key : "";
-    if (location.hash === next) return;
+  // 日期只留在页面状态里，地址栏保持干净，不写 #day-YYYY-MM-DD
+  function clearDayHash() {
+    var hash = String(location.hash || "");
+    if (hash.indexOf("#day-") !== 0) return;
     try {
-      history.replaceState(null, "", next || location.pathname + location.search);
+      history.replaceState(null, "", location.pathname + location.search);
     } catch (e) {
-      if (key) location.hash = "day-" + key;
+      location.hash = "";
     }
+  }
+
+  function updateHash(_key) {
+    clearDayHash();
   }
 
   /* ---------------- 渲染：日期工具条 ---------------- */
@@ -1513,7 +1517,7 @@
 
     renderDayNav(days);
 
-    // 默认停在最新的一天；刷新/分享带 #day-YYYY-MM-DD 时停在指定那天
+    // 默认停在最新的一天；旧链接若带 #day-YYYY-MM-DD，只用来定位一次并立刻清掉
     var wanted = state.activeDay && dayIndex.map[state.activeDay] ? state.activeDay : "";
     if (!wanted) {
       var hs = String(location.hash || "");
@@ -1524,7 +1528,7 @@
     state.activeDay = wanted;
     renderDayView(null);
     setActiveDay(wanted);
-    updateHash(wanted);
+    clearDayHash();
   }
 
   /* ---------------- 日历 ---------------- */
@@ -2590,6 +2594,7 @@
     var hash = String(location.hash || "");
     if (hash.indexOf("#day-") !== 0) return;
     var key = hash.slice(5);
+    clearDayHash();
     if (dayIndex.map[key] && key !== state.activeDay) goToDay(key, { enter: null });
   });
 
